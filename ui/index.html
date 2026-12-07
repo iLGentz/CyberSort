@@ -1,0 +1,766 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SMISTA FOTO // CYBER SORT</title>
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+  <div id="sprite-host" aria-hidden="true"></div>
+
+  <div class="page app-page">
+    <!-- TOPBAR -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="app-logo" aria-hidden="true">
+          <svg class="i"><use href="#scan"></use></svg>
+        </div>
+        <div class="brand-meta">
+          <div class="eyebrow">RUST NATIVE ENGINE // CYBER UI KIT 0.4</div>
+          <div class="brand-title">SMISTA FOTO</div>
+        </div>
+      </div>
+
+      <div class="top-right">
+        <span id="status-pill" class="status-pill">PRONTO</span>
+        <button id="btn-save-top" class="btn btn--sm btn--active" type="button" title="Salva configurazione">
+          <svg class="i"><use href="#save"></use></svg>
+          Salva
+        </button>
+        <span class="version">v0.1.0-RUST</span>
+      </div>
+    </header>
+
+    <!-- MAIN TABS -->
+    <nav class="tabs" role="tablist" aria-label="Sezioni applicazione">
+      <button class="tab" role="tab" aria-selected="true" data-tab="dashboard" type="button">
+        <svg class="i"><use href="#layout-dashboard"></use></svg>
+        Smistamento
+      </button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="categories" type="button">
+        <svg class="i"><use href="#shard"></use></svg>
+        Categorie
+        <span id="tab-cat-count" class="badge badge--ok">4</span>
+      </button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="logs" type="button">
+        <svg class="i"><use href="#terminal"></use></svg>
+        Risultati &amp; Log
+        <span id="tab-log-count" class="badge">0</span>
+      </button>
+      <button class="tab tab--right" role="tab" aria-selected="false" data-tab="settings" type="button">
+        <svg class="i"><use href="#settings"></use></svg>
+        Impostazioni
+      </button>
+    </nav>
+
+    <!-- ==================== TAB 1: DASHBOARD / SMISTAMENTO ==================== -->
+    <section class="screen" data-screen="dashboard">
+      <div class="kpi-grid">
+        <div class="rail-panel is-selected">
+          <div class="panel-rail"><span class="rail-label">VALID</span></div>
+          <div class="panel-shell">
+            <div class="panel-body panel-body--compact">
+              <div class="panel-label">Immagini pronte</div>
+              <div id="kpi-valid" class="kpi-value">0</div>
+              <div id="kpi-valid-foot" class="panel-foot">In attesa di scansione</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="rail-panel is-priority">
+          <div class="panel-rail"><span class="rail-label">SKIP</span></div>
+          <div class="panel-shell">
+            <div class="panel-body panel-body--compact">
+              <div class="panel-label">File ignorati</div>
+              <div id="kpi-ignored" class="kpi-value kpi-value--warn">0</div>
+              <div id="kpi-ignored-foot" class="panel-foot">→ cartella: esclusi</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="rail-panel">
+          <div class="panel-rail"><span class="rail-label">CLASSES</span></div>
+          <div class="panel-shell">
+            <div class="panel-body panel-body--compact">
+              <div class="panel-label">Categorie attive</div>
+              <div id="kpi-categories" class="kpi-value">4</div>
+              <div id="kpi-fallback-foot" class="panel-foot">+ fallback: da_rivedere</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="rail-panel is-active">
+          <div class="panel-rail"><span class="rail-label">THRESH</span></div>
+          <div class="panel-shell">
+            <div class="panel-body panel-body--compact">
+              <div class="panel-label">Soglia sicurezza</div>
+              <div id="kpi-threshold" class="kpi-value">60%</div>
+              <div id="kpi-action-foot" class="panel-foot">Modalità: COPY</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-wide" style="margin-top: 18px;">
+        <!-- Percorsi & Azione -->
+        <div class="rail-panel is-active">
+          <div class="panel-rail"><span class="rail-label">IO PATHS</span></div>
+          <div class="panel-shell">
+            <div class="panel-body">
+              <div class="row-between">
+                <div>
+                  <div class="panel-label">Configurazione cartelle</div>
+                  <h2>Sorgente &amp; Destinazione</h2>
+                </div>
+                <button id="btn-scan" class="btn btn--sm" type="button">
+                  <svg class="i"><use href="#refresh-cw"></use></svg>
+                  Scansiona
+                </button>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="input-source">
+                  <span>Cartella Sorgente</span>
+                  <span id="source-status-hint" class="small-tag"></span>
+                </label>
+                <div class="input-group">
+                  <input id="input-source" class="field-input mono" type="text" placeholder="C:\percorso\sorgente" />
+                  <button id="btn-pick-source" class="btn" type="button" title="Scegli cartella sorgente">
+                    <svg class="i"><use href="#folder"></use></svg>
+                    Sfoglia
+                  </button>
+                  <button id="btn-open-source" class="btn btn--muted" type="button" title="Apri in Esplora File">
+                    <svg class="i"><use href="#external-link"></use></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="input-dest">
+                  <span>Cartella Destinazione</span>
+                  <span class="small-tag">Sottocartelle create in automatico</span>
+                </label>
+                <div class="input-group">
+                  <input id="input-dest" class="field-input mono" type="text" placeholder="C:\percorso\divise" />
+                  <button id="btn-pick-dest" class="btn" type="button" title="Scegli cartella destinazione">
+                    <svg class="i"><use href="#folder"></use></svg>
+                    Sfoglia
+                  </button>
+                  <button id="btn-open-dest" class="btn btn--muted" type="button" title="Apri in Esplora File">
+                    <svg class="i"><use href="#external-link"></use></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <div class="row-between">
+                  <div>
+                    <div class="field-label" style="margin-bottom: 2px;"><span>Includi sottocartelle</span></div>
+                    <div class="hint" style="margin: 0;">Scansiona ricorsivamente tutte le sottocartelle nella sorgente</div>
+                  </div>
+                  <button id="toggle-subfolders" class="cp-toggle" role="switch" aria-checked="false" type="button">
+                    <span id="toggle-subfolders-state" class="cp-toggle-state">OFF</span>
+                    <span class="cp-toggle-track"><span class="cp-toggle-thumb"></span></span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <div class="field-label">
+                  <span>Modalità operazione file</span>
+                  <span class="small-tag">COPY mantiene originali · MOVE sposta</span>
+                </div>
+                <div class="cp-selector" id="action-selector">
+                  <button class="cp-sel-arrow" id="btn-action-prev" type="button" aria-label="Precedente">
+                    <svg viewBox="0 0 12 12" fill="currentColor"><path d="M9 1 2 6l7 5V1z"/></svg>
+                  </button>
+                  <div class="cp-sel-center">
+                    <span id="action-value-label" class="cp-sel-value">COPY (Copia sicura)</span>
+                    <div class="cp-sel-pips">
+                      <button class="cp-sel-pip is-active" data-action-val="copy" type="button" aria-label="Copy"></button>
+                      <button class="cp-sel-pip" data-action-val="move" type="button" aria-label="Move"></button>
+                    </div>
+                  </div>
+                  <button class="cp-sel-arrow" id="btn-action-next" type="button" aria-label="Successivo">
+                    <svg viewBox="0 0 12 12" fill="currentColor"><path d="M3 1l7 5-7 5V1z"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div id="move-warning" class="alert alert--warn" style="margin-top: 14px;" hidden>
+                <svg class="i"><use href="#triangle-alert"></use></svg>
+                <div>
+                  <strong>Attenzione — Modalità MOVE attiva</strong>
+                  I file originali verranno spostati fuori dalla cartella sorgente. Consigliato fare prima una prova in modalità COPY.
+                </div>
+              </div>
+
+              <div id="overlap-warning" class="alert alert--warn" style="margin-top: 12px;" hidden>
+                <svg class="i"><use href="#info"></use></svg>
+                <div>
+                  <strong>Sorgente dentro la destinazione</strong>
+                  La cartella sorgente coincide o si trova dentro la cartella destinazione. I file che restano nella stessa categoria (es. <code>da_rivedere</code>) verranno mantenuti sul posto senza errori.
+                </div>
+              </div>
+
+              <div class="btn-stack">
+                <button id="btn-start" class="btn btn--important btn--cut" type="button">
+                  <svg class="i"><use href="#zap"></use></svg>
+                  Avvia Smistamento
+                </button>
+                <button id="btn-stop" class="btn btn--danger" type="button" disabled>
+                  <svg class="i"><use href="#x"></use></svg>
+                  Interrompi
+                </button>
+                <button id="btn-test-api-quick" class="btn btn--muted" type="button">
+                  <svg class="i"><use href="#wifi"></use></svg>
+                  Test API
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Avanzamento live & Riepilogo -->
+        <div class="rail-panel is-selected">
+          <div class="panel-rail"><span class="rail-label">TELEMETRY</span></div>
+          <div class="panel-shell">
+            <div class="panel-body">
+              <div class="row-between">
+                <div>
+                  <div class="panel-label">Avanzamento singola foto</div>
+                  <h2>Avanzamento</h2>
+                </div>
+                <span id="progress-ratio" class="photo-counter-badge">FOTO 0 / 0</span>
+              </div>
+
+              <div style="margin-top: 16px;">
+                <div class="row-between" style="margin-bottom: 6px; flex-wrap: nowrap;">
+                  <span id="progress-current-file" class="progress-filename">Pronto per iniziare.</span>
+                  <span id="progress-pct" class="mono" style="color: var(--turquoise); font-size: 12px; flex: 0 0 auto;">0%</span>
+                </div>
+                <div class="progress-track">
+                  <div id="progress-fill" class="progress-fill" style="width: 0%;"></div>
+                </div>
+                <div id="progress-stage-label" class="progress-stage">In attesa di avvio</div>
+              </div>
+
+              <div style="margin-top: 18px;">
+                <div class="panel-label">Distribuzione per categoria</div>
+                <div id="live-counters" class="cat-counters">
+                  <span class="hint" style="margin: 0;">Nessuna immagine elaborata in questa sessione.</span>
+                </div>
+              </div>
+
+              <div style="margin-top: 18px;">
+                <div class="panel-label">Dettaglio scansione sorgente</div>
+                <div id="scan-ignored-detail" class="hint">Premi "Scansiona" per aggiornare l'anteprima della cartella.</div>
+              </div>
+
+              <div style="margin-top: 18px;">
+                <div class="panel-label">Tempo totale di elaborazione</div>
+                <div class="elapsed-box">
+                  <span id="elapsed-time" class="elapsed-value">00:00.0</span>
+                  <span id="elapsed-meta" class="hint" style="margin: 0;">In attesa di avvio</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: CATEGORIE ==================== -->
+    <section class="screen" data-screen="categories" hidden>
+      <!-- Gestione profili JSON categorie -->
+      <div class="rail-panel is-selected" style="margin-bottom: 18px;">
+        <div class="panel-rail"><span class="rail-label">JSON PROFILES</span></div>
+        <div class="panel-shell">
+          <div class="panel-body panel-body--compact">
+            <div class="row-between">
+              <div>
+                <div class="panel-label">Profili JSON personalizzabili</div>
+                <h2>File JSON Categorie</h2>
+              </div>
+              <span id="active-profile-path" class="small-tag mono"></span>
+            </div>
+
+            <div class="profile-toolbar">
+              <select id="select-cat-profile" class="field-select profile-select mono" aria-label="Profilo JSON categorie"></select>
+
+              <button id="btn-open-cat-json" class="btn btn--sm btn--active" type="button" title="Apri direttamente il file JSON attivo">
+                <svg class="i"><use href="#file-text"></use></svg>
+                Apri JSON
+              </button>
+              <button id="btn-reload-cat-json" class="btn btn--sm" type="button" title="Ricarica le categorie dal file JSON su disco">
+                <svg class="i"><use href="#refresh-cw"></use></svg>
+                Ricarica
+              </button>
+              <button id="btn-new-cat-json" class="btn btn--sm" type="button" title="Crea un nuovo file JSON personalizzato">
+                <svg class="i"><use href="#plus"></use></svg>
+                Nuovo JSON
+              </button>
+              <button id="btn-import-cat-json" class="btn btn--sm btn--muted" type="button" title="Importa un file .json esistente">
+                <svg class="i"><use href="#upload"></use></svg>
+                Importa
+              </button>
+              <button id="btn-open-cat-dir" class="btn btn--sm btn--muted" type="button" title="Apri la cartella dei file JSON">
+                <svg class="i"><use href="#folder"></use></svg>
+                Cartella
+              </button>
+              <button id="btn-del-cat-json" class="btn btn--sm btn--danger" type="button" title="Elimina il profilo JSON attivo">
+                <svg class="i"><use href="#trash-2"></use></svg>
+                Elimina
+              </button>
+            </div>
+
+            <div id="profile-create-box" class="profile-create-box" hidden>
+              <div class="field-label" style="margin-bottom: 0;">
+                <span>Nuovo file JSON categorie</span>
+                <span class="small-tag">es. json-only-softair</span>
+              </div>
+              <div class="input-group">
+                <input id="input-new-profile-name" class="field-input mono" type="text" placeholder="Nome profilo (senza .json)" />
+                <button id="btn-create-profile-copy" class="btn btn--active" type="button">Duplica attuali</button>
+                <button id="btn-create-profile-blank" class="btn" type="button">Vuoto (1 base)</button>
+                <button id="btn-create-profile-cancel" class="btn btn--muted" type="button">Annulla</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-side">
+        <!-- Elenco categorie -->
+        <div class="rail-panel is-active">
+          <div class="panel-rail"><span class="rail-label">SHARDS</span></div>
+          <div class="panel-shell">
+            <div class="panel-body">
+              <div class="row-between">
+                <div>
+                  <div class="panel-label">Ordine di priorità (1ª scelta in alto)</div>
+                  <h2>Categorie</h2>
+                </div>
+                <button id="btn-cat-add" class="btn btn--sm btn--active" type="button">
+                  <svg class="i"><use href="#plus"></use></svg>
+                  Nuova
+                </button>
+              </div>
+              <div class="hint" style="margin-top: 6px;">Usa ▲ / ▼ per riordinare le scelte inviate al modello.</div>
+
+              <div class="field-group" style="margin-top: 10px;">
+                <input id="input-cat-search" class="field-input mono" type="search" placeholder="Cerca categoria per nome..." aria-label="Cerca categoria per nome" />
+              </div>
+
+              <div id="cat-list" class="cat-list cp-scroll"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Editor categoria + Soglia -->
+        <div class="stack-md">
+          <div class="rail-panel is-selected">
+            <div class="panel-rail"><span class="rail-label">EDITOR</span></div>
+            <div class="panel-shell">
+              <div class="panel-body">
+                <div class="row-between">
+                  <div>
+                    <div class="panel-label">Modifica categoria selezionata</div>
+                    <h2 id="cat-editor-title">Dettaglio categoria</h2>
+                  </div>
+                  <button id="btn-cat-delete" class="btn btn--sm btn--danger" type="button">
+                    <svg class="i"><use href="#trash-2"></use></svg>
+                    Elimina
+                  </button>
+                </div>
+
+                <div class="field-group">
+                  <label class="field-label" for="input-cat-name">
+                    <span>Nome cartella / chiave</span>
+                    <span class="small-tag">Senza caratteri / \ ..</span>
+                  </label>
+                  <input id="input-cat-name" class="field-input mono" type="text" placeholder="es. softair" />
+                </div>
+
+                <div class="field-group">
+                  <label class="field-label" for="input-cat-desc">
+                    <span>Descrizione guida per il modello AI</span>
+                  </label>
+                  <textarea id="input-cat-desc" class="field-textarea" placeholder="Descrivi cosa deve finire in questa categoria..."></textarea>
+                </div>
+
+                <div class="btn-stack">
+                  <button id="btn-cat-apply" class="btn btn--active" type="button">
+                    <svg class="i"><use href="#check"></use></svg>
+                    Applica modifiche
+                  </button>
+                  <button id="btn-cat-up" class="btn btn--muted" type="button" title="Sposta in alto">▲ Su</button>
+                  <button id="btn-cat-down" class="btn btn--muted" type="button" title="Sposta in basso">▼ Giù</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Soglia e Fallback -->
+          <div class="rail-panel is-priority">
+            <div class="panel-rail"><span class="rail-label">THRESHOLD</span></div>
+            <div class="panel-shell">
+              <div class="panel-body">
+                <div class="row-between">
+                  <div>
+                    <div class="panel-label">Controllo confidenza</div>
+                    <h2>Soglia &amp; Fallback</h2>
+                  </div>
+                  <span id="threshold-display" class="threshold-big">60%</span>
+                </div>
+
+                <div class="range-wrap">
+                  <input id="input-threshold" class="field-range" type="range" min="0" max="100" step="1" value="60" />
+                  <div class="hint" style="margin: 0;">
+                    Se la probabilità restituita dal modello è inferiore alla soglia, la foto viene mandata nella cartella di fallback.
+                  </div>
+                </div>
+
+                <div class="field-group">
+                  <label class="field-label" for="input-fallback">
+                    <span>Nome cartella fallback</span>
+                    <span class="small-tag">Default: da_rivedere</span>
+                  </label>
+                  <input id="input-fallback" class="field-input mono" type="text" placeholder="da_rivedere" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: IMPOSTAZIONI ==================== -->
+    <section class="screen" data-screen="settings" hidden>
+      <div class="grid-2">
+        <!-- Connessione API -->
+        <div class="rail-panel is-selected">
+          <div class="panel-rail"><span class="rail-label">NETLINK</span></div>
+          <div class="panel-shell">
+            <div class="panel-body">
+              <div class="row-between">
+                <div>
+                  <div class="panel-label">Endpoint classificazione</div>
+                  <h2>API &amp; Autenticazione</h2>
+                </div>
+                <div class="api-preset-bar">
+                  <select id="select-api-preset" class="field-select api-preset-select mono" aria-label="Configurazione API"></select>
+                  <button id="btn-api-preset-new" class="btn btn--sm" type="button" title="Nuova configurazione API (svuota il form)">
+                    <svg class="i"><use href="#plus"></use></svg>
+                  </button>
+                  <button id="btn-api-preset-save" class="btn btn--sm btn--active" type="button" title="Salva configurazione API">
+                    <svg class="i"><use href="#save"></use></svg>
+                    Salva
+                  </button>
+                </div>
+              </div>
+
+              <div id="api-preset-name-group" class="field-group" hidden>
+                <label class="field-label" for="input-api-preset-name">
+                  <span>Nome nuova configurazione API</span>
+                  <span class="small-tag">es. Locale 8888, Server Casa</span>
+                </label>
+                <input id="input-api-preset-name" class="field-input mono" type="text" placeholder="Inserisci un nome..." />
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="input-api-url">
+                  <span>API URL</span>
+                </label>
+                <input id="input-api-url" class="field-input mono" type="text" placeholder="http://localhost:8888/v1/systemone" />
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="input-api-key">
+                  <span>API Key (Bearer)</span>
+                  <span class="small-tag">Lascia vuoto se non richiesta</span>
+                </label>
+                <div class="input-group">
+                  <input id="input-api-key" class="field-input mono" type="password" placeholder="sk-..." />
+                  <button id="btn-toggle-key" class="btn btn--muted" type="button" title="Mostra/nascondi chiave">
+                    <svg class="i" id="icon-toggle-key"><use href="#eye"></use></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div id="api-test-banner" class="alert" style="margin-top: 14px;" hidden>
+                <svg class="i"><use href="#info"></use></svg>
+                <div>
+                  <strong id="api-test-title">Esito test</strong>
+                  <span id="api-test-msg"></span>
+                </div>
+              </div>
+
+              <div class="grid-2" style="margin-top: 6px;">
+                <div class="field-group">
+                  <label class="field-label" for="input-model"><span>Modello</span></label>
+                  <input id="input-model" class="field-input mono" type="text" placeholder="default" />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="input-timeout"><span>Timeout (secondi)</span></label>
+                  <input id="input-timeout" class="field-input mono" type="number" min="5" max="600" />
+                </div>
+              </div>
+
+              <div class="btn-stack">
+                <button id="btn-test-api" class="btn btn--sm btn--active" type="button">
+                  <svg class="i"><use href="#wifi"></use></svg>
+                  Test connessione
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Estensioni & Immagini -->
+        <div class="rail-panel">
+          <div class="panel-rail"><span class="rail-label">IMAGING</span></div>
+          <div class="panel-shell">
+            <div class="panel-body">
+              <div class="panel-label">Pre-elaborazione &amp; Filtri</div>
+              <h2>Immagini &amp; Estensioni</h2>
+
+              <div class="grid-2">
+                <div class="field-group">
+                  <label class="field-label" for="input-max-size">
+                    <span>Lato massimo (px)</span>
+                  </label>
+                  <input id="input-max-size" class="field-input mono" type="number" min="64" max="4096" step="32" />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="input-quality">
+                    <span>Qualità JPEG (10–100)</span>
+                  </label>
+                  <input id="input-quality" class="field-input mono" type="number" min="10" max="100" />
+                </div>
+              </div>
+
+              <div class="field-group">
+                <div class="field-label">
+                  <span>Estensioni valide</span>
+                  <span class="small-tag">Clicca per rimuovere o aggiungi sotto</span>
+                </div>
+                <div id="ext-list" class="ext-grid"></div>
+                <div class="input-group" style="margin-top: 10px;">
+                  <input id="input-new-ext" class="field-input mono" type="text" placeholder="es. .png o .webp" />
+                  <button id="btn-add-ext" class="btn btn--active" type="button">
+                    <svg class="i"><use href="#plus"></use></svg>
+                    Aggiungi
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Prompt di sistema -->
+      <div class="rail-panel" style="margin-top: 18px;">
+        <div class="panel-rail"><span class="rail-label">PROMPTS</span></div>
+        <div class="panel-shell">
+          <div class="panel-body">
+            <div class="row-between">
+              <div>
+                <div class="panel-label">Istruzioni inviate al modello</div>
+                <h2>Prompt di classificazione</h2>
+              </div>
+              <button id="btn-reset-defaults" class="btn btn--sm btn--danger" type="button">
+                <svg class="i"><use href="#refresh-cw"></use></svg>
+                Ripristina tutti i default
+              </button>
+            </div>
+
+            <div class="grid-2">
+              <div class="field-group">
+                <label class="field-label" for="input-state-prompt"><span>Campo "state"</span></label>
+                <input id="input-state-prompt" class="field-input" type="text" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="input-instr-prompt"><span>Campo "instructions"</span></label>
+                <input id="input-instr-prompt" class="field-input" type="text" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: RISULTATI & LOG ==================== -->
+    <section class="screen" data-screen="logs" hidden>
+      <div class="rail-panel is-active">
+        <div class="panel-rail"><span class="rail-label">LOGFEED</span></div>
+        <div class="panel-shell">
+          <div class="panel-body">
+            <div class="row-between">
+              <div>
+                <div class="panel-label">Registro elaborazione · clicca su una foto per le Top 3 probabilità</div>
+                <div class="log-heading-inline">
+                  <h2>Risultati &amp; Log</h2>
+                  <span id="log-title-counts" class="log-title-counts"></span>
+                </div>
+              </div>
+
+              <div class="row-wrap">
+                <div class="subtabs" role="tablist" aria-label="Filtro log">
+                  <button class="subtab" aria-selected="true" data-log-filter="all" type="button">Tutti</button>
+                  <button class="subtab" aria-selected="false" data-log-filter="ok" type="button">Classificati</button>
+                  <button class="subtab" aria-selected="false" data-log-filter="fallback" type="button">Da rivedere</button>
+                  <button class="subtab" aria-selected="false" data-log-filter="excluded" type="button">Esclusi</button>
+                  <button class="subtab" aria-selected="false" data-log-filter="error" type="button">Errori</button>
+                </div>
+                <button id="btn-clear-logs" class="btn btn--sm btn--muted" type="button">
+                  <svg class="i"><use href="#trash-2"></use></svg>
+                  Pulisci
+                </button>
+              </div>
+            </div>
+
+            <div class="table-wrap log-scroll cp-scroll" style="margin-top: 14px;">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>File</th>
+                    <th>Categoria</th>
+                    <th>Confidenza</th>
+                    <th>Esito</th>
+                    <th>Posizione</th>
+                  </tr>
+                </thead>
+                <tbody id="log-tbody">
+                  <tr>
+                    <td colspan="6" style="text-align: center; padding: 26px; color: var(--text-dim);">
+                      Nessun evento registrato. Avvia uno smistamento dalla scheda principale.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Cronologia smistamenti precedenti -->
+      <div class="rail-panel is-selected" style="margin-top: 18px;">
+        <div class="panel-rail"><span class="rail-label">HISTORY</span></div>
+        <div class="panel-shell">
+          <div class="panel-body">
+            <div class="row-between">
+              <div>
+                <div class="panel-label">Archivio sessioni · clicca su una voce per aprire o chiudere i dettagli</div>
+                <h2>Cronologia smistamenti precedenti</h2>
+              </div>
+              <div class="row-wrap">
+                <span id="history-count-badge" class="badge badge--ok">0</span>
+                <button id="btn-clear-history" class="btn btn--sm btn--danger" type="button">
+                  <svg class="i"><use href="#trash-2"></use></svg>
+                  Pulisci cronologia
+                </button>
+              </div>
+            </div>
+
+            <div id="history-list" class="history-list">
+              <div class="hint" style="margin: 0;">Nessuno smistamento precedente registrato.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>SMISTA FOTO // MOTORE NATIVO RUST + TAURI v2</span>
+      <span>DESIGN SYSTEM: CYBER UI KIT v0.4</span>
+    </footer>
+  </div>
+
+  <!-- Modal Selezione Cartella con Anteprima File -->
+  <div id="folder-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="fb-modal-title" hidden>
+    <div class="modal-dialog folder-modal-dialog">
+      <div class="rail-panel is-selected">
+        <div class="panel-rail"><span class="rail-label">EXPLORER</span></div>
+        <div class="panel-shell">
+          <div class="panel-body folder-modal-body">
+            <div class="modal-header">
+              <div>
+                <div class="panel-label">Browser cartelle con anteprima file</div>
+                <h2 id="fb-modal-title">Seleziona cartella</h2>
+              </div>
+              <button id="fb-btn-close" class="btn btn--sm btn--muted" type="button" aria-label="Chiudi">
+                <svg class="i"><use href="#x"></use></svg>
+              </button>
+            </div>
+
+            <div class="fb-toolbar">
+              <button id="fb-btn-up" class="btn btn--sm" type="button" title="Cartella superiore">
+                <svg class="i"><use href="#arrow-left"></use></svg>
+                Su
+              </button>
+              <input id="fb-path-input" class="field-input mono fb-path-input" type="text" aria-label="Percorso cartella" />
+              <button id="fb-btn-go" class="btn btn--sm btn--active" type="button">Vai</button>
+              <button id="fb-btn-new-folder" class="btn btn--sm" type="button">
+                <svg class="i"><use href="#plus"></use></svg>
+                Nuova cartella
+              </button>
+            </div>
+
+            <div id="fb-new-folder-bar" class="fb-new-folder-bar" hidden>
+              <input id="fb-new-folder-input" class="field-input mono" type="text" placeholder="Nome nuova cartella..." style="flex: 1;" />
+              <button id="fb-btn-new-folder-confirm" class="btn btn--sm btn--active" type="button">Crea</button>
+              <button id="fb-btn-new-folder-cancel" class="btn btn--sm btn--muted" type="button">Annulla</button>
+            </div>
+
+            <div id="fb-breadcrumbs" class="breadcrumb fb-breadcrumbs"></div>
+
+            <div class="fb-main">
+              <aside id="fb-sidebar" class="fb-sidebar cp-scroll" aria-label="Accesso rapido"></aside>
+
+              <div id="fb-content" class="fb-content cp-scroll">
+                <div id="fb-folders-section">
+                  <div id="fb-folders-label" class="fb-section-label">Cartelle (0)</div>
+                  <div id="fb-folders-grid" class="fb-folders-grid"></div>
+                </div>
+
+                <div id="fb-files-section">
+                  <div id="fb-files-label" class="fb-section-label">File nella cartella (0)</div>
+                  <div id="fb-files-grid" class="fb-files-grid"></div>
+                </div>
+
+                <div id="fb-empty" class="empty-state" hidden>
+                  <svg class="i" style="width: 28px; height: 28px; color: var(--text-dim);"><use href="#folder"></use></svg>
+                  <div class="hint" style="margin: 0;">Questa cartella è vuota.</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="modal-footer">
+              <span id="fb-summary" class="small-tag mono"></span>
+              <div class="row-wrap">
+                <button id="fb-btn-native" class="btn btn--sm btn--muted" type="button" title="Apri il selettore standard di Windows">
+                  Dialogo Windows
+                </button>
+                <button id="fb-btn-cancel" class="btn btn--muted" type="button">Annulla</button>
+                <button id="fb-btn-select" class="btn btn--important btn--cut" type="button">
+                  <svg class="i"><use href="#check"></use></svg>
+                  Seleziona questa cartella
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

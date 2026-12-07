@@ -1,0 +1,62 @@
+/* Cyber UI Kit / 0.4 -- exact 5-color palette, transparent uniform cards, zero-gap rail. */
+@font-face {
+  font-family: 'Neuromax';
+  src: url('../assets/fonts/NeuromaxCoolFuturisticGamingLogo-KV6LZ.otf') format('opentype');
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  /* Core 5 exact palette colors (never altered) */
+  --black: #000000;
+  --red: #C6003D;
+  --burgundy: #870424;
+  --yellow: #F3E601;
+  --turquoise: #55EAD4;
+
+  /* Readable neutral text hierarchy */
+  --text: #F4EFF0;
+  --text-muted: #C8B9C4;
+  --text-dim: #978B99;
+
+  /* Continuous full-page background gradient + UNIFORM transparent card surfaces */
+  --background: linear-gradient(150deg, #541025 0%, #30101E 28%, #18101D 55%, #070B15 100%);
+  --surface: rgba(6, 4, 10, .34);
+  --surface-hover: rgba(198, 0, 61, .14);
+  --surface-elevated: rgba(12, 6, 15, .94);
+  --surface-solid: #150F19;
+  --backdrop: rgba(4, 3, 8, .80);
+
+  /* Borders & rails */
+  --border: rgba(198, 0, 61, .72);
+  --border-soft: rgba(135, 4, 36, .92);
+  --border-subtle: rgba(135, 4, 36, .48);
+  --rail: linear-gradient(180deg, rgba(135, 4, 36, .92), rgba(65, 4, 28, .88));
+
+  /* Semantic state tints */
+  --ok-bg: rgba(85, 234, 212, .11);
+  --warn-bg: rgba(243, 230, 1, .11);
+  --crit-bg: rgba(198, 0, 61, .22);
+  --list-active-bg: linear-gradient(90deg, rgba(198, 0, 61, .34), rgba(198, 0, 61, .52));
+
+  /* Typography */
+  --font-display: 'Neuromax', 'Arial Narrow', system-ui, sans-serif;
+  --font-body: Inter, 'Segoe UI', Roboto, Arial, sans-serif;
+  --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+
+  /* Geometry & motion (v0.4: zero gap between rail and panel) */
+  --panel-rail-width: 10px;
+  --panel-rail-gap: 0px;
+  --panel-cut: 16px;
+  --panel-cut-sm: 10px;
+  --panel-cut-xs: 8px;
+  --border-width: 1px;
+  --spacing-unit: 4px;
+  --motion-fast: 150ms;
+
+  /* Z-index layers */
+  --z-dropdown: 20;
+  --z-tooltip: 30;
+  --z-drawer: 38;
+  --z-modal: 42;
+  --z-toast: 50;
+}
