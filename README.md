@@ -62,17 +62,18 @@ src-tauri\target\release\smista-foto-cyber.exe
 - **Scansione ricorsiva (`Includi sottocartelle`):** analizza un'intera gerarchia di cartelle evitando automaticamente loop se la cartella di destinazione è interna alla sorgente.
 - **Soglia di confidenza & fallback (`da_rivedere`):** se la probabilità restituita dal modello è inferiore alla soglia impostata (default `60%`), il file viene inviato nella cartella di fallback personalizzabile.
 - **Gestione automatica dei file esclusi (`esclusi`):** tutti i file con estensione non presente tra le `Estensioni valide` vengono comunque copiati o spostati in `<destinazione>\esclusi\`.
-- **Telemetria in tempo reale:** barra di avanzamento per singola foto, contatore `FOTO X / Y`, contatori live per categoria e **Tempo totale di elaborazione** (`mm:ss.d` + media `s / file`).
-- **Browser cartelle integrato con anteprime reali:** il pulsante **Sfoglia** apre un selettore Cyber UI che mostra sia le sottocartelle sia tutti i file con miniature reali (`.JPG`, `.PNG`, `.WEBP`, `.BMP`, `.HEIC`, `.HEIF`, `.DNG`, ecc.) e badge di validità.
+- **Telemetria in tempo reale:** barra di avanzamento per singola foto, **anteprima live a bassa risoluzione (`96×96`)** dell'immagine in elaborazione, contatore `FOTO X / Y`, contatori live per categoria e **Tempo totale di elaborazione** (`mm:ss.d` + media `s / file`).
+- **Browser cartelle integrato con anteprime reali:** il pulsante **Sfoglia** apre un selettore Cyber UI scrollabile che mostra sia le sottocartelle sia tutti i file con miniature reali (`.JPG`, `.PNG`, `.WEBP`, `.BMP`, `.HEIC`, `.HEIF`, `.DNG`, ecc.) e badge di validità.
 - **Categorie ordinate per priorità + ricerca + profili JSON:**
   - Riordino `▲ / ▼` con preservazione dell'ordine esatto inviato al modello.
   - Ricerca istantanea per nome categoria.
   - Profili multipli JSON (`default.json` e profili personalizzati) con apertura diretta nell'editor di sistema, importazione e ricarica da disco.
+- **Modalità Revisione (`da_rivedere`):** tab dedicata per ispezionare i file finiti nella cartella fallback con miniatura cliccabile (zoom lightbox), suggerimenti AI Top-3 salvati nella cronologia, cambio o conferma categoria e applicazione in modalità `COPY` o `MOVE` coerente con la configurazione attiva.
 - **Profili API & Autenticazione multipli:** menu a tendina per cambiare endpoint/chiave/modello al volo, tasto `+` per crearne di nuovi senza perdere il profilo attivo e **Test connessione** end-to-end con immagine sintetica.
 - **Risultati, Log & Cronologia persistente:**
   - Conteggio inline per categoria nella riga del titolo (`Risultati & Log // ...`).
   - Clic sulla singola foto per espandere le **Top 3 probabilità** restituite dal modello.
-  - Pulsante **Apri** per selezionare il file direttamente in Esplora File (`explorer.exe /select`).
+  - Pulsante **Copia nome file** su ogni riga dei log e **Apri** per selezionare il file direttamente in Esplora File (`explorer.exe /select`).
   - Pulizia automatica dei log ad ogni nuovo smistamento e sezione espandibile **Cronologia smistamenti precedenti** nel formato `[nome_cartella]_[HH:mm:ss_gg/mm/aa]`.
 
 ---
@@ -97,11 +98,12 @@ CyberSort/
 │       ├── main.rs                # Entrypoint binario Windows
 │       ├── lib.rs                 # Registrazione comandi Tauri e stato condiviso SorterState
 │       ├── config.rs              # AppConfig, ApiPreset, validazione e gestione profili JSON categorie
-│       ├── sorter.rs              # Sniffing magic bytes, decodifica WIC/MF, chiamate API e job smistamento
+│       ├── sorter.rs              # Sniffing magic bytes, decodifica WIC/MF, chiamate API, preview e job smistamento
 │       ├── browser.rs             # Navigazione cartelle, drive/root OS e creazione sottocartelle
+│       ├── review.rs              # Scansione cartella fallback (da_rivedere) e applicazione conferme COPY/MOVE
 │       └── history.rs             # Modello e persistenza cronologia sessioni (history.json)
 └── ui/
-    ├── index.html                 # Layout a 4 tab + modale Folder Browser
+    ├── index.html                 # Layout a 5 tab (incl. Revisione) + modali Folder Browser e Lightbox
     ├── assets/                    # Font Neuromax (.otf) e sprite SVG (93 icone)
     ├── css/
     │   ├── tokens.css             # Palette e design token Cyber UI Kit v0.4

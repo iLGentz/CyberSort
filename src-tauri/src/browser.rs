@@ -40,6 +40,10 @@ const PREVIEWABLE_EXTS: &[&str] = &[
     ".tiff",
 ];
 
+pub fn is_previewable_ext(ext: &str) -> bool {
+    !ext.is_empty() && PREVIEWABLE_EXTS.contains(&ext)
+}
+
 pub fn list_drive_roots() -> Vec<BrowserRoot> {
     let mut roots = Vec::new();
     #[cfg(target_os = "windows")]
@@ -134,7 +138,7 @@ pub fn browse_dir(path: &Path, valid_extensions: &[String]) -> Result<BrowseResu
                 .map(|e| format!(".{}", e.to_lowercase()))
                 .unwrap_or_default();
             let is_valid_image = !ext.is_empty() && valid_exts.contains(&ext);
-            let is_previewable = !ext.is_empty() && PREVIEWABLE_EXTS.contains(&ext.as_str());
+            let is_previewable = is_previewable_ext(&ext);
 
             files.push(BrowseFileEntry {
                 name,

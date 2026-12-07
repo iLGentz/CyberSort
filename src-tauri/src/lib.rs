@@ -1,6 +1,7 @@
 mod browser;
 mod config;
 mod history;
+mod review;
 mod sorter;
 
 use browser::{
@@ -13,6 +14,7 @@ use config::{
     save_config_to, AppConfig, CategoryItem, CategoryProfileInfo,
 };
 use history::{load_history_from, save_history_to, RunHistoryEntry};
+use review::{apply_review_decisions, list_review_items, ReviewApplyResult, ReviewDecision, ReviewItem};
 use sorter::{
     prepare_image_data_url, run_sorting_job, scan_source_dir, test_api_endpoint, ApiTestResult,
     ScanSummary,
@@ -407,6 +409,20 @@ fn clear_history(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn get_review_items(app: AppHandle, config: AppConfig) -> Result<Vec<ReviewItem>, String> {
+    let hist = load_history_from(&history_file_path(&app));
+    list_review_items(&config, &hist)
+}
+
+#[tauri::command]
+fn apply_review(
+    config: AppConfig,
+    decisions: Vec<ReviewDecision>,
+) -> Result<ReviewApplyResult, String> {
+    apply_review_decisions(&config, &decisions)
+}
+
+#[tauri::command]
 fn stop_sorting(state: State<'_, SorterState>) -> bool {
     if state.running.load(Ordering::SeqCst) {
         state.cancel.store(true, Ordering::SeqCst);
@@ -510,6 +526,8 @@ pub fn run() {
             stop_sorting,
             get_history,
             clear_history,
+            get_review_items,
+            apply_review,
             open_in_explorer,
             reveal_in_explorer
         ])

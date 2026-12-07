@@ -536,9 +536,17 @@
   height: min(88vh, 760px);
 }
 
-.folder-modal-dialog .rail-panel,
+.folder-modal-dialog .rail-panel {
+  height: 100%;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+}
+
 .folder-modal-dialog .panel-shell {
   height: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .folder-modal-body {
@@ -546,6 +554,7 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  overflow: hidden;
   padding: 18px 22px;
 }
 
@@ -609,6 +618,7 @@
   gap: 14px;
   flex: 1 1 auto;
   min-height: 0;
+  overflow: hidden;
   margin-top: 12px;
 }
 
@@ -616,6 +626,7 @@
   border: 1px solid var(--border-subtle);
   background: rgba(0, 0, 0, .28);
   padding: 8px;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -851,4 +862,195 @@
 
 .elapsed-box.is-running .elapsed-value {
   color: var(--yellow);
+}
+
+/* Telemetry 96x96 current image preview */
+.telemetry-current-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.telemetry-thumb-box {
+  width: 96px;
+  height: 96px;
+  flex: 0 0 96px;
+  border: 1px solid var(--border-soft);
+  background: rgba(0, 0, 0, .48);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+}
+
+.telemetry-thumb-box.is-live {
+  border-color: var(--turquoise);
+}
+
+.telemetry-thumb-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.telemetry-thumb-box .i {
+  width: 26px;
+  height: 26px;
+  color: var(--text-dim);
+  opacity: .75;
+}
+
+.telemetry-progress-col {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Inline copy filename button */
+.log-file-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.log-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.btn-copy-inline {
+  min-height: 24px;
+  padding: 2px 6px;
+  font-size: 10px;
+  flex: 0 0 auto;
+}
+
+.btn-copy-inline .i {
+  width: 13px;
+  height: 13px;
+}
+
+/* Review Mode (Revisione) */
+.review-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+  max-height: clamp(420px, 62vh, 780px);
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.review-card {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-soft);
+  background: rgba(6, 4, 10, .46);
+}
+
+.review-thumb-btn {
+  width: 96px;
+  height: 96px;
+  padding: 0;
+  border: 1px solid var(--yellow);
+  background: rgba(0, 0, 0, .55);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  cursor: zoom-in;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+}
+
+.review-thumb-btn:hover {
+  border-color: var(--turquoise);
+}
+
+.review-thumb-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.review-info {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.review-filename-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.review-filename {
+  font: 600 13px var(--font-mono);
+  color: var(--text);
+  word-break: break-word;
+}
+
+.review-suggestions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.review-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.review-select {
+  min-width: 190px;
+  max-width: 240px;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+/* Lightbox zoom modal */
+.lightbox-dialog {
+  width: min(92vw, 920px);
+  max-height: 90vh;
+}
+
+.lightbox-body {
+  display: grid;
+  gap: 12px;
+}
+
+.lightbox-img-wrap {
+  max-height: 70vh;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, .6);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.lightbox-img-wrap img {
+  max-width: 100%;
+  max-height: 70vh;
+  object-fit: contain;
+  display: block;
+}
+
+@media (max-width: 820px) {
+  .review-card {
+    grid-template-columns: 96px minmax(0, 1fr);
+  }
+  .review-controls {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
 }

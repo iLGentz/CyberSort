@@ -52,6 +52,7 @@ pub enum SortEvent {
         filename: String,
         percent: u8,
         stage: String,
+        preview_data_url: Option<String>,
     },
     Processed {
         index: usize,
@@ -639,18 +640,16 @@ fn open_image_any(path: &Path) -> Result<DynamicImage, String> {
     }
 }
 
-pub fn prepare_image_data_url(
-    path: &Path,
+fn encode_jpeg_data_url(
+    img: &DynamicImage,
     max_size: u32,
     jpeg_quality: u8,
-) -> Result<String, String> {
-    let img = open_image_any(path)?;
-
+) -> Result<(DynamicImage, String), String> {
     let max_dim = max_size.max(64);
     let resized = if img.width() > max_dim || img.height() > max_dim {
         img.resize(max_dim, max_dim, FilterType::Triangle)
     } else {
-        img
+        img.clone()
     };
 
     let rgb = resized.to_rgb8();
@@ -662,7 +661,28 @@ pub fn prepare_image_data_url(
         .map_err(|e| format!("Errore codifica JPEG: {e}"))?;
 
     let b64 = BASE64.encode(buf);
-    Ok(format!("data:image/jpeg;base64,{b64}"))
+    Ok((resized, format!("data:image/jpeg;base64,{b64}")))
+}
+
+pub fn prepare_image_data_url(
+    path: &Path,
+    max_size: u32,
+    jpeg_quality: u8,
+) -> Result<String, String> {
+    let img = open_image_any(path)?;
+    let (_, data_url) = encode_jpeg_data_url(&img, max_size, jpeg_quality)?;
+    Ok(data_url)
+}
+
+pub fn prepare_image_with_preview(
+    path: &Path,
+    max_size: u32,
+    jpeg_quality: u8,
+) -> Result<(String, String), String> {
+    let img = open_image_any(path)?;
+    let (resized, ai_data_url) = encode_jpeg_data_url(&img, max_size, jpeg_quality)?;
+    let (_, preview_data_url) = encode_jpeg_data_url(&resized, 192, 65)?;
+    Ok((ai_data_url, preview_data_url))
 }
 
 fn build_payload(cfg: &AppConfig, data_url: String) -> Value {
@@ -797,6 +817,7 @@ async fn classify_image(
             filename: filename.to_string(),
             percent: 15,
             stage: "Decodifica e ridimensionamento immagine...".to_string(),
+            preview_data_url: None,
         },
     );
 
@@ -804,8 +825,8 @@ async fn classify_image(
     let max_size = cfg.max_size;
     let quality = cfg.jpeg_quality;
 
-    let data_url = tokio::task::spawn_blocking(move || {
-        prepare_image_data_url(&path_owned, max_size, quality)
+    let (data_url, preview_data_url) = tokio::task::spawn_blocking(move || {
+        prepare_image_with_preview(&path_owned, max_size, quality)
     })
     .await
     .map_err(|e| format!("Errore thread elaborazione immagine: {e}"))??;
@@ -818,13 +839,14 @@ async fn classify_image(
             filename: filename.to_string(),
             percent: 45,
             stage: "Classificazione AI in corso...".to_string(),
+            preview_data_url: Some(preview_data_url),
         },
     );
 
     classify_data_url(client, cfg, data_url).await
 }
 
-fn resolve_dest_path(
+pub(crate) fn resolve_dest_path(
     target_dir: &Path,
     filename: &str,
     used_in_run: &mut HashSet<PathBuf>,
@@ -858,7 +880,7 @@ fn resolve_dest_path(
 /// Copies or moves `src` to `dst`.
 /// Returns `Ok(true)` if copied/moved, or `Ok(false)` if `src` and `dst` already refer
 /// to the same file on disk (avoiding Windows OS error 32 / self-overwrite).
-fn copy_or_move_file(src: &Path, dst: &Path, action: &str) -> Result<bool, String> {
+pub(crate) fn copy_or_move_file(src: &Path, dst: &Path, action: &str) -> Result<bool, String> {
     if paths_refer_to_same_file(src, dst) {
         return Ok(false);
     }
@@ -1173,6 +1195,7 @@ pub async fn run_sorting_job(
                             category,
                             probability * 100.0
                         ),
+                        preview_data_url: None,
                     },
                 );
 
@@ -1222,6 +1245,7 @@ pub async fn run_sorting_job(
                                 filename: filename.clone(),
                                 percent: 100,
                                 stage: stage_msg,
+                                preview_data_url: None,
                             },
                         );
                         let _ = app.emit(
@@ -1321,6 +1345,7 @@ pub async fn run_sorting_job(
                     filename: filename.clone(),
                     percent: 50,
                     stage: "Estensione ignorata → salvataggio in 'esclusi'...".to_string(),
+                    preview_data_url: None,
                 },
             );
 
@@ -1359,6 +1384,7 @@ pub async fn run_sorting_job(
                             filename: filename.clone(),
                             percent: 100,
                             stage: stage_msg,
+                            preview_data_url: None,
                         },
                     );
                     let _ = app.emit(

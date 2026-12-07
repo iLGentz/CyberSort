@@ -1,6 +1,6 @@
 [package]
 name = "smista-foto-cyber"
-version = "0.1.0"
+version = "0.2.0"
 description = "Interfaccia grafica Cyber UI Kit in Rust per lo smistamento automatico foto"
 authors = ["Riccardo"]
 edition = "2021"

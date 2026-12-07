@@ -18,6 +18,10 @@
   let activeRunHistoryId = null;
   const expandedHistoryIds = new Set();
   const expandedHistoryItemIds = new Set();
+  let reviewItems = [];
+  let reviewSelections = new Map();
+  let reviewObserver = null;
+  let reviewGen = 0;
   let sessionCounts = {};
   let photoEaseTimer = null;
   let currentPhotoPct = 0;
@@ -163,6 +167,45 @@
     if (mode === 'error') pill.classList.add('is-error');
   }
 
+  async function copyTextToClipboard(text) {
+    if (!text) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        toast(`Copiato: ${text}`);
+        return;
+      }
+    } catch (_) {
+      // Fallback below
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+      toast(`Copiato: ${text}`);
+    } catch (err) {
+      toast(`Impossibile copiare: ${err}`, 'warn');
+    } finally {
+      ta.remove();
+    }
+  }
+
+  function setTelemetryPreview(dataUrl) {
+    const box = $('progress-preview-box');
+    if (!box) return;
+    if (dataUrl) {
+      box.classList.add('is-live');
+      renderThumbImage(box, dataUrl, 'Anteprima corrente');
+    } else {
+      box.classList.remove('is-live');
+      box.innerHTML = '<svg class="i"><use href="#image"></use></svg>';
+    }
+  }
+
   function switchTab(tabName) {
     document.querySelectorAll('.tab[data-tab]').forEach((btn) => {
       btn.setAttribute('aria-selected', btn.dataset.tab === tabName ? 'true' : 'false');
@@ -170,6 +213,9 @@
     document.querySelectorAll('.screen[data-screen]').forEach((sec) => {
       sec.hidden = sec.dataset.screen !== tabName;
     });
+    if (tabName === 'review') {
+      refreshReview();
+    }
   }
 
   function readFormIntoConfig() {
@@ -214,6 +260,11 @@
     $('action-value-label').textContent = isMove ? 'MOVE (Sposta originali)' : 'COPY (Copia sicura)';
     $('kpi-action-foot').textContent = `Modalità: ${config.action.toUpperCase()}`;
     $('move-warning').hidden = !isMove;
+    const revBadge = $('review-action-badge');
+    if (revBadge) {
+      revBadge.textContent = `MODALITÀ: ${config.action.toUpperCase()}`;
+      revBadge.className = 'badge ' + (isMove ? 'badge--warn' : 'badge--ok');
+    }
     document.querySelectorAll('.cp-sel-pip').forEach((pip) => {
       pip.classList.toggle('is-active', pip.dataset.actionVal === config.action);
     });
@@ -625,7 +676,25 @@
         <td><span class="${badgeClass}">${statusText}</span></td>
         <td></td>
       `;
-      tr.children[1].textContent = entry.filename;
+      const fileCell = document.createElement('div');
+      fileCell.className = 'log-file-cell';
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'log-file-name';
+      nameSpan.textContent = entry.filename;
+      nameSpan.title = entry.filename;
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'btn btn--sm btn--muted btn-copy-inline';
+      copyBtn.title = `Copia nome file (${entry.filename})`;
+      copyBtn.innerHTML = '<svg class="i"><use href="#copy"></use></svg>';
+      copyBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        copyTextToClipboard(entry.filename);
+      });
+      fileCell.appendChild(nameSpan);
+      fileCell.appendChild(copyBtn);
+      tr.children[1].appendChild(fileCell);
+
       tr.children[2].textContent = entry.category || '—';
       tr.children[3].textContent = entry.probability != null ? `${Math.round(entry.probability * 100)}%` : '—';
       if (entry.message) {
@@ -920,6 +989,7 @@
         renderLiveCounters();
         $('progress-ratio').textContent = `FOTO 0 / ${ev.total}`;
         setPhotoProgress(0);
+        setTelemetryPreview(null);
         $('progress-fill').className = 'progress-fill';
         $('progress-current-file').textContent =
           ev.total > 0 ? `Preparazione di ${ev.total} file...` : 'Nessun file trovato nella cartella.';
@@ -940,6 +1010,11 @@
         $('progress-stage-label').textContent = ev.stage;
         $('progress-fill').className = 'progress-fill';
         setPhotoProgress(ev.percent);
+        if (ev.preview_data_url) {
+          setTelemetryPreview(ev.preview_data_url);
+        } else if (ev.percent < 40) {
+          setTelemetryPreview(null);
+        }
         if (ev.percent >= 40 && ev.percent < 80) {
           startPhotoEase(80);
         }
@@ -985,6 +1060,7 @@
         $('progress-stage-label').textContent = `Errore: ${ev.message}`;
         $('progress-fill').className = 'progress-fill progress-fill--crit';
         setPhotoProgress(100);
+        setTelemetryPreview(null);
 
         logs.unshift({
           id: nextLogId++,
@@ -1031,6 +1107,7 @@
           toast(msg);
         }
         refreshHistory();
+        refreshReview();
         refreshScan();
         break;
       }
@@ -1211,6 +1288,7 @@
       logs = [];
       expandedLogIds.clear();
       activeRunHistoryId = null;
+      setTelemetryPreview(null);
       renderLogs();
       await refreshHistory();
 
@@ -1615,6 +1693,303 @@
         toast(`Errore pulizia cronologia: ${err}`, 'crit');
       }
     });
+
+    // Review tab events
+    $('btn-review-refresh').addEventListener('click', refreshReview);
+    $('btn-review-apply-all').addEventListener('click', () => {
+      const decisions = reviewItems
+        .map((item) => ({
+          file_path: item.file_path,
+          target_category: reviewSelections.get(item.file_path) || '',
+        }))
+        .filter((d) => d.target_category && d.target_category !== (config?.fallback_folder || 'da_rivedere'));
+      applyReviewDecisions(decisions);
+    });
+
+    $('lightbox-close').addEventListener('click', closeLightbox);
+    $('lightbox-modal').addEventListener('click', (e) => {
+      if (e.target === $('lightbox-modal')) closeLightbox();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !$('lightbox-modal').hidden) {
+        closeLightbox();
+      }
+    });
+  }
+
+  async function openLightbox(filePath, title) {
+    if (!invoke) return;
+    $('lightbox-title').textContent = title || 'Anteprima';
+    $('lightbox-img-wrap').innerHTML = '<div class="hint" style="padding: 28px;">Caricamento anteprima...</div>';
+    $('lightbox-modal').hidden = false;
+    document.body.classList.add('no-scroll');
+    try {
+      const dataUrl = await invoke('get_image_thumbnail', { path: filePath, maxSize: 960 });
+      if ($('lightbox-modal').hidden) return;
+      $('lightbox-img-wrap').innerHTML = '';
+      const img = document.createElement('img');
+      img.src = dataUrl;
+      img.alt = title || '';
+      $('lightbox-img-wrap').appendChild(img);
+    } catch (err) {
+      $('lightbox-img-wrap').innerHTML = `<div class="hint hint--error" style="padding: 24px;">Impossibile aprire anteprima: ${err}</div>`;
+    }
+  }
+
+  function closeLightbox() {
+    $('lightbox-modal').hidden = true;
+    $('lightbox-img-wrap').innerHTML = '';
+    if (!fbState.open) {
+      document.body.classList.remove('no-scroll');
+    }
+  }
+
+  async function applyReviewDecisions(decisions) {
+    if (!invoke || !config) return;
+    if (!decisions || decisions.length === 0) {
+      toast('Seleziona almeno una nuova categoria diversa dal fallback.', 'warn');
+      return;
+    }
+    readFormIntoConfig();
+    try {
+      const res = await invoke('apply_review', { config, decisions });
+      if (res.errors && res.errors.length > 0) {
+        toast(`Applicate ${res.applied}, errori: ${res.errors.length} (${res.errors[0]})`, 'crit');
+      } else if (res.applied > 0) {
+        const verb = config.action === 'move' ? 'spostati' : 'copiati';
+        toast(`${res.applied} file ${verb} con successo.`);
+      } else {
+        toast('Nessuna modifica applicata.', 'warn');
+      }
+      await refreshReview();
+      refreshScan();
+    } catch (err) {
+      toast(`Errore applicazione revisione: ${err}`, 'crit');
+    }
+  }
+
+  function renderReviewList() {
+    if (reviewObserver) {
+      reviewObserver.disconnect();
+      reviewObserver = null;
+    }
+    reviewGen += 1;
+    const gen = reviewGen;
+
+    const host = $('review-list');
+    const fallback = config?.fallback_folder || 'da_rivedere';
+    const destDir = (config?.dest_dir || '').replace(/[\\/]+$/, '');
+    $('review-folder-path').textContent = destDir ? `${destDir}\\${fallback}` : fallback;
+    $('tab-review-count').textContent = String(reviewItems.length);
+    renderActionSelector();
+
+    if (reviewItems.length === 0) {
+      $('btn-review-apply-all').disabled = true;
+      host.innerHTML = `
+        <div class="empty-state">
+          <svg class="i" style="width: 28px; height: 28px; color: var(--turquoise);"><use href="#circle-check"></use></svg>
+          <div class="hint" style="margin: 0;">Nessun file da rivedere in "${fallback}".</div>
+        </div>
+      `;
+      return;
+    }
+
+    $('btn-review-apply-all').disabled = false;
+    host.innerHTML = '';
+
+    const activeCatNames = (config?.categories || []).map((c) => c.name);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          observer.unobserve(entry.target);
+          const filePath = entry.target.dataset.revPath;
+          const fileName = entry.target.dataset.revName;
+          if (!filePath || gen !== reviewGen) return;
+
+          if (thumbCache.has(filePath)) {
+            renderThumbImage(entry.target, thumbCache.get(filePath), fileName);
+            return;
+          }
+          invoke('get_image_thumbnail', { path: filePath, maxSize: 180 })
+            .then((dataUrl) => {
+              if (thumbCache.size >= 200) {
+                const oldestKey = thumbCache.keys().next().value;
+                if (oldestKey !== undefined) thumbCache.delete(oldestKey);
+              }
+              thumbCache.set(filePath, dataUrl);
+              if (gen === reviewGen) {
+                renderThumbImage(entry.target, dataUrl, fileName);
+              }
+            })
+            .catch(() => {
+              if (gen === reviewGen) {
+                const lbl = entry.target.querySelector('.fb-thumb-status');
+                if (lbl) lbl.textContent = 'NO PREVIEW';
+              }
+            });
+        });
+      },
+      { root: host, rootMargin: '200px' }
+    );
+    reviewObserver = observer;
+
+    reviewItems.forEach((item) => {
+      const card = document.createElement('div');
+      card.className = 'review-card';
+
+      const thumbBtn = document.createElement('button');
+      thumbBtn.type = 'button';
+      thumbBtn.className = 'review-thumb-btn';
+      thumbBtn.title = item.is_previewable ? 'Clicca per ingrandire' : item.file_path;
+      if (item.is_previewable) {
+        if (thumbCache.has(item.file_path)) {
+          renderThumbImage(thumbBtn, thumbCache.get(item.file_path), item.filename);
+        } else {
+          thumbBtn.innerHTML = `
+            <div class="fb-thumb-placeholder">
+              <svg class="i"><use href="#image"></use></svg>
+              <span class="fb-thumb-status">CARICO...</span>
+            </div>
+          `;
+          thumbBtn.dataset.revPath = item.file_path;
+          thumbBtn.dataset.revName = item.filename;
+          observer.observe(thumbBtn);
+        }
+        thumbBtn.addEventListener('click', () => openLightbox(item.file_path, item.filename));
+      } else {
+        thumbBtn.innerHTML = `
+          <div class="fb-thumb-placeholder">
+            <svg class="i"><use href="#file-text"></use></svg>
+            <span>${(item.ext || 'FILE').toUpperCase()}</span>
+          </div>
+        `;
+      }
+
+      const info = document.createElement('div');
+      info.className = 'review-info';
+
+      const nameRow = document.createElement('div');
+      nameRow.className = 'review-filename-row';
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'review-filename';
+      nameEl.textContent = item.filename;
+
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'btn btn--sm btn--muted btn-copy-inline';
+      copyBtn.title = `Copia nome file (${item.filename})`;
+      copyBtn.innerHTML = '<svg class="i"><use href="#copy"></use></svg>';
+      copyBtn.addEventListener('click', () => copyTextToClipboard(item.filename));
+
+      const sizeTag = document.createElement('span');
+      sizeTag.className = 'small-tag mono';
+      sizeTag.textContent = formatBytes(item.size_bytes);
+
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'btn btn--sm btn--muted btn-copy-inline';
+      openBtn.title = 'Mostra in Esplora File';
+      openBtn.innerHTML = '<svg class="i"><use href="#folder"></use></svg>';
+      openBtn.addEventListener('click', () => invoke('reveal_in_explorer', { path: item.file_path }));
+
+      nameRow.appendChild(nameEl);
+      nameRow.appendChild(copyBtn);
+      nameRow.appendChild(openBtn);
+      nameRow.appendChild(sizeTag);
+      info.appendChild(nameRow);
+
+      const suggRow = document.createElement('div');
+      suggRow.className = 'review-suggestions';
+      if (item.top_scores && item.top_scores.length > 0) {
+        item.top_scores.forEach((sc, idx) => {
+          const b = document.createElement('span');
+          b.className = 'badge ' + (idx === 0 ? 'badge--warn' : 'badge--muted');
+          b.textContent = `${sc.category}: ${Math.round(sc.probability * 100)}%`;
+          suggRow.appendChild(b);
+        });
+      } else {
+        const hint = document.createElement('span');
+        hint.className = 'small-tag';
+        hint.textContent = 'Nessuna stima AI salvata per questo file.';
+        suggRow.appendChild(hint);
+      }
+      info.appendChild(suggRow);
+
+      const controls = document.createElement('div');
+      controls.className = 'review-controls';
+
+      const select = document.createElement('select');
+      select.className = 'field-select review-select mono';
+      select.setAttribute('aria-label', `Categoria per ${item.filename}`);
+
+      const keepOpt = document.createElement('option');
+      keepOpt.value = fallback;
+      keepOpt.textContent = `Mantieni in ${fallback}`;
+      select.appendChild(keepOpt);
+
+      activeCatNames.forEach((catName) => {
+        const opt = document.createElement('option');
+        opt.value = catName;
+        opt.textContent = catName;
+        select.appendChild(opt);
+      });
+
+      let chosen = reviewSelections.get(item.file_path);
+      if (!chosen) {
+        if (item.suggested_category && activeCatNames.includes(item.suggested_category)) {
+          chosen = item.suggested_category;
+        } else {
+          chosen = fallback;
+        }
+        reviewSelections.set(item.file_path, chosen);
+      }
+      select.value = chosen;
+      select.addEventListener('change', (e) => {
+        reviewSelections.set(item.file_path, e.target.value);
+      });
+
+      const confirmBtn = document.createElement('button');
+      confirmBtn.type = 'button';
+      confirmBtn.className = 'btn btn--sm btn--active';
+      confirmBtn.innerHTML = '<svg class="i"><use href="#check"></use></svg> Conferma';
+      confirmBtn.addEventListener('click', () => {
+        const targetCat = select.value;
+        if (!targetCat || targetCat === fallback) {
+          toast('Scegli una categoria diversa dal fallback per confermare.', 'warn');
+          return;
+        }
+        applyReviewDecisions([{ file_path: item.file_path, target_category: targetCat }]);
+      });
+
+      controls.appendChild(select);
+      controls.appendChild(confirmBtn);
+
+      card.appendChild(thumbBtn);
+      card.appendChild(info);
+      card.appendChild(controls);
+      host.appendChild(card);
+    });
+  }
+
+  async function refreshReview() {
+    if (!invoke || !config) return;
+    readFormIntoConfig();
+    try {
+      const items = await invoke('get_review_items', { config });
+      reviewItems = Array.isArray(items) ? items : [];
+      const nextMap = new Map();
+      reviewItems.forEach((item) => {
+        if (reviewSelections.has(item.file_path)) {
+          nextMap.set(item.file_path, reviewSelections.get(item.file_path));
+        }
+      });
+      reviewSelections = nextMap;
+      renderReviewList();
+    } catch (err) {
+      toast(`Errore caricamento revisione: ${err}`, 'crit');
+    }
   }
 
   function formatBytes(bytes) {
@@ -1936,6 +2311,7 @@
       populateUI();
       await refreshProfilesUI();
       await refreshHistory();
+      await refreshReview();
       await refreshScan();
     } catch (err) {
       toast(`Errore caricamento config: ${err}`, 'crit');

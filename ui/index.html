@@ -30,7 +30,7 @@
           <svg class="i"><use href="#save"></use></svg>
           Salva
         </button>
-        <span class="version">v0.1.0-RUST</span>
+        <span class="version">v0.2.0-RUST</span>
       </div>
     </header>
 
@@ -44,6 +44,11 @@
         <svg class="i"><use href="#shard"></use></svg>
         Categorie
         <span id="tab-cat-count" class="badge badge--ok">4</span>
+      </button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="review" type="button">
+        <svg class="i"><use href="#eye"></use></svg>
+        Revisione
+        <span id="tab-review-count" class="badge badge--warn">0</span>
       </button>
       <button class="tab" role="tab" aria-selected="false" data-tab="logs" type="button">
         <svg class="i"><use href="#terminal"></use></svg>
@@ -237,15 +242,20 @@
                 <span id="progress-ratio" class="photo-counter-badge">FOTO 0 / 0</span>
               </div>
 
-              <div style="margin-top: 16px;">
-                <div class="row-between" style="margin-bottom: 6px; flex-wrap: nowrap;">
-                  <span id="progress-current-file" class="progress-filename">Pronto per iniziare.</span>
-                  <span id="progress-pct" class="mono" style="color: var(--turquoise); font-size: 12px; flex: 0 0 auto;">0%</span>
+              <div class="telemetry-current-row">
+                <div id="progress-preview-box" class="telemetry-thumb-box" title="Anteprima foto corrente">
+                  <svg class="i"><use href="#image"></use></svg>
                 </div>
-                <div class="progress-track">
-                  <div id="progress-fill" class="progress-fill" style="width: 0%;"></div>
+                <div class="telemetry-progress-col">
+                  <div class="row-between" style="margin-bottom: 6px; flex-wrap: nowrap;">
+                    <span id="progress-current-file" class="progress-filename">Pronto per iniziare.</span>
+                    <span id="progress-pct" class="mono" style="color: var(--turquoise); font-size: 12px; flex: 0 0 auto;">0%</span>
+                  </div>
+                  <div class="progress-track">
+                    <div id="progress-fill" class="progress-fill" style="width: 0%;"></div>
+                  </div>
+                  <div id="progress-stage-label" class="progress-stage">In attesa di avvio</div>
                 </div>
-                <div id="progress-stage-label" class="progress-stage">In attesa di avvio</div>
               </div>
 
               <div style="margin-top: 18px;">
@@ -438,7 +448,43 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 4: IMPOSTAZIONI ==================== -->
+    <!-- ==================== TAB 3: REVISIONE ==================== -->
+    <section class="screen" data-screen="review" hidden>
+      <div class="rail-panel is-priority">
+        <div class="panel-rail"><span class="rail-label">REVIEW</span></div>
+        <div class="panel-shell">
+          <div class="panel-body">
+            <div class="row-between">
+              <div>
+                <div class="panel-label">File nella cartella fallback · conferma o assegna la categoria</div>
+                <h2>Modalità Revisione</h2>
+                <div id="review-folder-path" class="hint mono" style="margin-top: 4px;"></div>
+              </div>
+              <div class="row-wrap">
+                <span id="review-action-badge" class="badge badge--ok">MODALITÀ: COPY</span>
+                <button id="btn-review-refresh" class="btn btn--sm" type="button">
+                  <svg class="i"><use href="#refresh-cw"></use></svg>
+                  Aggiorna
+                </button>
+                <button id="btn-review-apply-all" class="btn btn--important btn--cut btn--sm" type="button" disabled>
+                  <svg class="i"><use href="#check"></use></svg>
+                  Applica tutto
+                </button>
+              </div>
+            </div>
+
+            <div id="review-list" class="review-list cp-scroll">
+              <div class="empty-state">
+                <svg class="i" style="width: 28px; height: 28px; color: var(--turquoise);"><use href="#circle-check"></use></svg>
+                <div class="hint" style="margin: 0;">Nessun file da rivedere nella cartella di fallback.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: IMPOSTAZIONI ==================== -->
     <section class="screen" data-screen="settings" hidden>
       <div class="grid-2">
         <!-- Connessione API -->
@@ -753,6 +799,29 @@
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lightbox Anteprima Foto Revisione -->
+  <div id="lightbox-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="lightbox-title" hidden>
+    <div class="modal-dialog lightbox-dialog">
+      <div class="rail-panel is-selected">
+        <div class="panel-rail"><span class="rail-label">PREVIEW</span></div>
+        <div class="panel-shell">
+          <div class="panel-body lightbox-body">
+            <div class="modal-header" style="margin-bottom: 0;">
+              <div>
+                <div class="panel-label">Anteprima ingrandita</div>
+                <h2 id="lightbox-title" class="mono">Foto</h2>
+              </div>
+              <button id="lightbox-close" class="btn btn--sm btn--muted" type="button" aria-label="Chiudi">
+                <svg class="i"><use href="#x"></use></svg>
+              </button>
+            </div>
+            <div id="lightbox-img-wrap" class="lightbox-img-wrap"></div>
           </div>
         </div>
       </div>
