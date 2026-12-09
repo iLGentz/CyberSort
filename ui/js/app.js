@@ -4,6 +4,16 @@
   const listen = tauri?.event?.listen;
   const dialogOpen = tauri?.dialog?.open;
 
+  const DEFAULT_TAB_ORDER = ['dashboard', 'dedup', 'logs', 'categories', 'settings'];
+  const TAB_ORDER_STORAGE_KEY = 'cybersort_tab_order_v1';
+  const TAB_LABELS = {
+    dashboard: 'Smistamento',
+    dedup: 'Duplicati',
+    logs: 'Risultati & Log',
+    categories: 'Categorie',
+    settings: 'Impostazioni',
+  };
+
   let config = null;
   let profiles = [];
   let selectedCatIndex = 0;
@@ -22,6 +32,7 @@
   let reviewSelections = new Map();
   let reviewObserver = null;
   let reviewGen = 0;
+  let dashboardReviewVisible = false;
   let dedupRunning = false;
   let dedupReport = null;
   const DEDUP_THUMB_SIZE = 420;
@@ -229,9 +240,181 @@
     document.querySelectorAll('.screen[data-screen]').forEach((sec) => {
       sec.hidden = sec.dataset.screen !== tabName;
     });
-    if (tabName === 'review') {
-      refreshReview();
+  }
+
+  function normalizeTabOrder(order) {
+    const valid = new Set(DEFAULT_TAB_ORDER);
+    const out = [];
+    if (Array.isArray(order)) {
+      order.forEach((id) => {
+        if (valid.has(id) && !out.includes(id)) out.push(id);
+      });
     }
+    DEFAULT_TAB_ORDER.forEach((id) => {
+      if (!out.includes(id)) out.push(id);
+    });
+    return out;
+  }
+
+  function loadTabOrder() {
+    try {
+      const raw = localStorage.getItem(TAB_ORDER_STORAGE_KEY);
+      if (!raw) return [...DEFAULT_TAB_ORDER];
+      return normalizeTabOrder(JSON.parse(raw));
+    } catch (_) {
+      return [...DEFAULT_TAB_ORDER];
+    }
+  }
+
+  function saveTabOrder(order) {
+    const normalized = normalizeTabOrder(order);
+    try {
+      localStorage.setItem(TAB_ORDER_STORAGE_KEY, JSON.stringify(normalized));
+    } catch (_) {
+      // Ignore storage quota/availability errors
+    }
+    return normalized;
+  }
+
+  function getCurrentTabOrder() {
+    const nav = $('main-tabs');
+    if (!nav) return [...DEFAULT_TAB_ORDER];
+    const ids = Array.from(nav.querySelectorAll('.tab[data-tab]')).map((b) => b.dataset.tab);
+    return normalizeTabOrder(ids);
+  }
+
+  function renderTabOrderSettings() {
+    const host = $('tab-order-list');
+    if (!host) return;
+    const order = getCurrentTabOrder();
+    host.innerHTML = '';
+    order.forEach((tabId, idx) => {
+      const chip = document.createElement('div');
+      chip.className = 'tab-order-chip';
+
+      const leftBtn = document.createElement('button');
+      leftBtn.type = 'button';
+      leftBtn.className = 'tab-order-btn';
+      leftBtn.textContent = '◀';
+      leftBtn.title = 'Sposta a sinistra';
+      leftBtn.disabled = idx === 0;
+      leftBtn.addEventListener('click', () => {
+        if (idx === 0) return;
+        const next = [...order];
+        [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+        applyTabOrder(saveTabOrder(next));
+      });
+
+      const name = document.createElement('span');
+      name.className = 'tab-order-name';
+      name.textContent = TAB_LABELS[tabId] || tabId;
+
+      const rightBtn = document.createElement('button');
+      rightBtn.type = 'button';
+      rightBtn.className = 'tab-order-btn';
+      rightBtn.textContent = '▶';
+      rightBtn.title = 'Sposta a destra';
+      rightBtn.disabled = idx === order.length - 1;
+      rightBtn.addEventListener('click', () => {
+        if (idx >= order.length - 1) return;
+        const next = [...order];
+        [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+        applyTabOrder(saveTabOrder(next));
+      });
+
+      chip.appendChild(leftBtn);
+      chip.appendChild(name);
+      chip.appendChild(rightBtn);
+      host.appendChild(chip);
+    });
+  }
+
+  function applyTabOrder(order) {
+    const nav = $('main-tabs');
+    if (!nav) return;
+    const normalized = normalizeTabOrder(order);
+    const byId = new Map();
+    nav.querySelectorAll('.tab[data-tab]').forEach((btn) => {
+      byId.set(btn.dataset.tab, btn);
+    });
+    normalized.forEach((id) => {
+      const btn = byId.get(id);
+      if (btn) nav.appendChild(btn);
+    });
+    renderTabOrderSettings();
+  }
+
+  function setupTabReordering() {
+    const nav = $('main-tabs');
+    if (!nav) return;
+
+    applyTabOrder(loadTabOrder());
+
+    const resetBtn = $('btn-reset-tab-order');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        applyTabOrder(saveTabOrder(DEFAULT_TAB_ORDER));
+        toast('Ordine schede ripristinato.');
+      });
+    }
+
+    let draggingId = null;
+    const clearDropMarkers = () => {
+      nav.querySelectorAll('.tab[data-tab]').forEach((b) => {
+        b.classList.remove('is-drop-before', 'is-drop-after');
+      });
+    };
+
+    nav.querySelectorAll('.tab[data-tab]').forEach((btn) => {
+      btn.addEventListener('dragstart', (e) => {
+        draggingId = btn.dataset.tab;
+        btn.classList.add('is-dragging');
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', draggingId);
+        }
+      });
+
+      btn.addEventListener('dragover', (e) => {
+        if (!draggingId || draggingId === btn.dataset.tab) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+        clearDropMarkers();
+        const rect = btn.getBoundingClientRect();
+        const after = e.clientX > rect.left + rect.width / 2;
+        btn.classList.add(after ? 'is-drop-after' : 'is-drop-before');
+      });
+
+      btn.addEventListener('dragleave', (e) => {
+        if (!btn.contains(e.relatedTarget)) {
+          btn.classList.remove('is-drop-before', 'is-drop-after');
+        }
+      });
+
+      btn.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const sourceId = draggingId || e.dataTransfer?.getData('text/plain');
+        const targetId = btn.dataset.tab;
+        const dropAfter = btn.classList.contains('is-drop-after');
+        clearDropMarkers();
+        if (!sourceId || !targetId || sourceId === targetId) return;
+        const draggedBtn = nav.querySelector(`.tab[data-tab="${sourceId}"]`);
+        if (!draggedBtn) return;
+        if (dropAfter) {
+          btn.after(draggedBtn);
+        } else {
+          btn.before(draggedBtn);
+        }
+        saveTabOrder(getCurrentTabOrder());
+        renderTabOrderSettings();
+      });
+
+      btn.addEventListener('dragend', () => {
+        draggingId = null;
+        btn.classList.remove('is-dragging');
+        clearDropMarkers();
+      });
+    });
   }
 
   function readFormIntoConfig() {
@@ -1126,6 +1309,10 @@
           $('progress-stage-label').textContent = msg;
           toast(msg);
         }
+        if (totalDone > 0) {
+          dashboardReviewVisible = true;
+          if ($('dashboard-review-panel')) $('dashboard-review-panel').hidden = false;
+        }
         refreshHistory();
         refreshReview();
         refreshScan();
@@ -1139,6 +1326,7 @@
     document.querySelectorAll('.tab[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
+    setupTabReordering();
 
     // Save button
     $('btn-save-top').addEventListener('click', () => saveCurrentConfig(false));
@@ -1321,6 +1509,8 @@
       logs = [];
       expandedLogIds.clear();
       activeRunHistoryId = null;
+      dashboardReviewVisible = false;
+      if ($('dashboard-review-panel')) $('dashboard-review-panel').hidden = true;
       setTelemetryPreview(null);
       renderLogs();
       await refreshHistory();
@@ -2710,7 +2900,8 @@
     const fallback = config?.fallback_folder || 'da_rivedere';
     const destDir = (config?.dest_dir || '').replace(/[\\/]+$/, '');
     $('review-folder-path').textContent = destDir ? `${destDir}\\${fallback}` : fallback;
-    $('tab-review-count').textContent = String(reviewItems.length);
+    if ($('review-count-badge')) $('review-count-badge').textContent = String(reviewItems.length);
+    if ($('dashboard-review-panel')) $('dashboard-review-panel').hidden = !dashboardReviewVisible;
     renderActionSelector();
 
     if (reviewItems.length === 0) {

@@ -35,32 +35,27 @@
     </header>
 
     <!-- MAIN TABS -->
-    <nav class="tabs" role="tablist" aria-label="Sezioni applicazione">
-      <button class="tab" role="tab" aria-selected="true" data-tab="dashboard" type="button">
+    <nav id="main-tabs" class="tabs app-tabs" role="tablist" aria-label="Sezioni applicazione">
+      <button class="tab" role="tab" aria-selected="true" data-tab="dashboard" draggable="true" title="Trascina per riordinare le schede" type="button">
         <svg class="i"><use href="#layout-dashboard"></use></svg>
         Smistamento
       </button>
-      <button class="tab" role="tab" aria-selected="false" data-tab="categories" type="button">
-        <svg class="i"><use href="#shard"></use></svg>
-        Categorie
-        <span id="tab-cat-count" class="badge badge--ok">4</span>
-      </button>
-      <button class="tab" role="tab" aria-selected="false" data-tab="review" type="button">
-        <svg class="i"><use href="#eye"></use></svg>
-        Revisione
-        <span id="tab-review-count" class="badge badge--warn">0</span>
-      </button>
-      <button class="tab" role="tab" aria-selected="false" data-tab="dedup" type="button">
+      <button class="tab" role="tab" aria-selected="false" data-tab="dedup" draggable="true" title="Trascina per riordinare le schede" type="button">
         <svg class="i"><use href="#layers"></use></svg>
         Duplicati
         <span id="tab-dedup-count" class="badge">0</span>
       </button>
-      <button class="tab" role="tab" aria-selected="false" data-tab="logs" type="button">
+      <button class="tab" role="tab" aria-selected="false" data-tab="logs" draggable="true" title="Trascina per riordinare le schede" type="button">
         <svg class="i"><use href="#terminal"></use></svg>
         Risultati &amp; Log
         <span id="tab-log-count" class="badge">0</span>
       </button>
-      <button class="tab tab--right" role="tab" aria-selected="false" data-tab="settings" type="button">
+      <button class="tab" role="tab" aria-selected="false" data-tab="categories" draggable="true" title="Trascina per riordinare le schede" type="button">
+        <svg class="i"><use href="#shard"></use></svg>
+        Categorie
+        <span id="tab-cat-count" class="badge badge--ok">4</span>
+      </button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="settings" draggable="true" title="Trascina per riordinare le schede" type="button">
         <svg class="i"><use href="#settings"></use></svg>
         Impostazioni
       </button>
@@ -286,6 +281,43 @@
           </div>
         </div>
       </div>
+
+      <!-- Modalità Revisione (appare a fine smistamento) -->
+      <div id="dashboard-review-panel" class="rail-panel is-priority" style="margin-top: 18px;" hidden>
+        <div class="panel-rail"><span class="rail-label">REVIEW</span></div>
+        <div class="panel-shell">
+          <div class="panel-body">
+            <div class="row-between">
+              <div>
+                <div class="panel-label">File nella cartella fallback · conferma o assegna la categoria</div>
+                <div class="row-wrap">
+                  <h2>Modalità Revisione</h2>
+                  <span id="review-count-badge" class="badge badge--warn">0</span>
+                </div>
+                <div id="review-folder-path" class="hint mono" style="margin-top: 4px;"></div>
+              </div>
+              <div class="row-wrap">
+                <span id="review-action-badge" class="badge badge--ok">MODALITÀ: COPY</span>
+                <button id="btn-review-refresh" class="btn btn--sm" type="button">
+                  <svg class="i"><use href="#refresh-cw"></use></svg>
+                  Aggiorna
+                </button>
+                <button id="btn-review-apply-all" class="btn btn--important btn--cut btn--sm" type="button" disabled>
+                  <svg class="i"><use href="#check"></use></svg>
+                  Applica tutto
+                </button>
+              </div>
+            </div>
+
+            <div id="review-list" class="review-list cp-scroll">
+              <div class="empty-state">
+                <svg class="i" style="width: 28px; height: 28px; color: var(--turquoise);"><use href="#circle-check"></use></svg>
+                <div class="hint" style="margin: 0;">Nessun file da rivedere nella cartella di fallback.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- ==================== TAB 2: CATEGORIE ==================== -->
@@ -446,42 +478,6 @@
                   </label>
                   <input id="input-fallback" class="field-input mono" type="text" placeholder="da_rivedere" />
                 </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== TAB 3: REVISIONE ==================== -->
-    <section class="screen" data-screen="review" hidden>
-      <div class="rail-panel is-priority">
-        <div class="panel-rail"><span class="rail-label">REVIEW</span></div>
-        <div class="panel-shell">
-          <div class="panel-body">
-            <div class="row-between">
-              <div>
-                <div class="panel-label">File nella cartella fallback · conferma o assegna la categoria</div>
-                <h2>Modalità Revisione</h2>
-                <div id="review-folder-path" class="hint mono" style="margin-top: 4px;"></div>
-              </div>
-              <div class="row-wrap">
-                <span id="review-action-badge" class="badge badge--ok">MODALITÀ: COPY</span>
-                <button id="btn-review-refresh" class="btn btn--sm" type="button">
-                  <svg class="i"><use href="#refresh-cw"></use></svg>
-                  Aggiorna
-                </button>
-                <button id="btn-review-apply-all" class="btn btn--important btn--cut btn--sm" type="button" disabled>
-                  <svg class="i"><use href="#check"></use></svg>
-                  Applica tutto
-                </button>
-              </div>
-            </div>
-
-            <div id="review-list" class="review-list cp-scroll">
-              <div class="empty-state">
-                <svg class="i" style="width: 28px; height: 28px; color: var(--turquoise);"><use href="#circle-check"></use></svg>
-                <div class="hint" style="margin: 0;">Nessun file da rivedere nella cartella di fallback.</div>
               </div>
             </div>
           </div>
@@ -846,6 +842,27 @@
                 <input id="input-instr-prompt" class="field-input" type="text" />
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Ordine schede barra superiore -->
+      <div class="rail-panel" style="margin-top: 18px;">
+        <div class="panel-rail"><span class="rail-label">TABBAR</span></div>
+        <div class="panel-shell">
+          <div class="panel-body">
+            <div class="row-between">
+              <div>
+                <div class="panel-label">Personalizzazione navigazione</div>
+                <h2>Ordine schede barra superiore</h2>
+                <div class="hint" style="margin: 4px 0 0;">Trascina le schede direttamente nella barra in alto oppure usa ◀ / ▶ qui sotto.</div>
+              </div>
+              <button id="btn-reset-tab-order" class="btn btn--sm btn--muted" type="button">
+                <svg class="i"><use href="#refresh-cw"></use></svg>
+                Ripristina ordine
+              </button>
+            </div>
+            <div id="tab-order-list" class="tab-order-list"></div>
           </div>
         </div>
       </div>

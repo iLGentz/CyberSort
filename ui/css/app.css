@@ -11,6 +11,85 @@
   margin-left: auto;
 }
 
+.tabs.app-tabs {
+  width: 100%;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tabs.app-tabs .tab {
+  flex: 0 0 auto;
+  position: relative;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tabs.app-tabs .tab.is-dragging {
+  opacity: .4;
+  cursor: grabbing;
+}
+
+.tabs.app-tabs .tab.is-drop-before::before,
+.tabs.app-tabs .tab.is-drop-after::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  background: var(--turquoise);
+  box-shadow: 0 0 8px var(--turquoise);
+  pointer-events: none;
+}
+
+.tabs.app-tabs .tab.is-drop-before::before {
+  left: -4px;
+}
+
+.tabs.app-tabs .tab.is-drop-after::after {
+  right: -4px;
+}
+
+.tab-order-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.tab-order-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-soft);
+  background: rgba(0, 0, 0, .34);
+  font: 600 12px var(--font-mono);
+  color: var(--text);
+}
+
+.tab-order-name {
+  padding: 0 4px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+.tab-order-btn {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(0, 0, 0, .4);
+  color: var(--turquoise);
+  font: 700 11px var(--font-mono);
+  display: inline-grid;
+  place-items: center;
+}
+
+.tab-order-btn:hover:not(:disabled) {
+  border-color: var(--turquoise);
+  background: rgba(85, 234, 212, .12);
+}
+
 .app-logo {
   width: 44px;
   height: 44px;
