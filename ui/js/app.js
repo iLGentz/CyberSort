@@ -22,6 +22,15 @@
   let reviewSelections = new Map();
   let reviewObserver = null;
   let reviewGen = 0;
+  let dedupRunning = false;
+  let dedupReport = null;
+  let dedupFilter = 'all';
+  let dedupIncludeSubfolders = true;
+  let dedupUseAi = true;
+  let dedupExactChecks = new Set();
+  let dedupPairChoices = new Map();
+  let dedupObserver = null;
+  let dedupGen = 0;
   let sessionCounts = {};
   let photoEaseTimer = null;
   let currentPhotoPct = 0;
@@ -494,6 +503,10 @@
     renderCategories();
     renderExtensions();
     renderApiPresets();
+    if ($('input-dedup-dir') && !$('input-dedup-dir').value.trim()) {
+      $('input-dedup-dir').value = config.source_dir || config.dest_dir || '';
+    }
+    renderDedupToggles();
   }
 
   async function refreshScan() {
@@ -1207,12 +1220,17 @@
       if (fbState.target === 'source') {
         $('input-source').value = fbState.currentPath;
         config.source_dir = fbState.currentPath;
+        closeFolderBrowser();
+        refreshScan();
       } else if (fbState.target === 'dest') {
         $('input-dest').value = fbState.currentPath;
         config.dest_dir = fbState.currentPath;
+        closeFolderBrowser();
+        refreshScan();
+      } else if (fbState.target === 'dedup') {
+        $('input-dedup-dir').value = fbState.currentPath;
+        closeFolderBrowser();
       }
-      closeFolderBrowser();
-      refreshScan();
     });
 
     $('fb-btn-native').addEventListener('click', async () => {
@@ -1224,17 +1242,25 @@
         directory: true,
         multiple: false,
         defaultPath: startPath,
-        title: target === 'source' ? 'Seleziona cartella sorgente' : 'Seleziona cartella destinazione',
+        title:
+          target === 'source'
+            ? 'Seleziona cartella sorgente'
+            : target === 'dest'
+            ? 'Seleziona cartella destinazione'
+            : 'Seleziona cartella per analisi duplicati',
       });
       if (typeof picked === 'string' && picked.length > 0 && config) {
         if (target === 'source') {
           $('input-source').value = picked;
           config.source_dir = picked;
+          refreshScan();
         } else if (target === 'dest') {
           $('input-dest').value = picked;
           config.dest_dir = picked;
+          refreshScan();
+        } else if (target === 'dedup') {
+          $('input-dedup-dir').value = picked;
         }
-        refreshScan();
       }
     });
 
@@ -1706,6 +1732,102 @@
       applyReviewDecisions(decisions);
     });
 
+    // Dedup tab events
+    $('btn-dedup-use-source').addEventListener('click', () => {
+      $('input-dedup-dir').value = $('input-source').value.trim();
+    });
+    $('btn-dedup-use-dest').addEventListener('click', () => {
+      $('input-dedup-dir').value = $('input-dest').value.trim();
+    });
+    $('btn-pick-dedup').addEventListener('click', () => {
+      openFolderBrowser('dedup', $('input-dedup-dir').value);
+    });
+    $('btn-open-dedup').addEventListener('click', async () => {
+      if (!invoke) return;
+      try {
+        await invoke('open_in_explorer', { path: $('input-dedup-dir').value.trim() });
+      } catch (err) {
+        toast(String(err), 'warn');
+      }
+    });
+    $('btn-dedup-open-folder').addEventListener('click', async () => {
+      if (!invoke) return;
+      const base = ($('input-dedup-dir').value || '').trim().replace(/[\\/]+$/, '');
+      if (!base) {
+        toast('Seleziona prima una cartella da analizzare.', 'warn');
+        return;
+      }
+      try {
+        await invoke('open_in_explorer', { path: `${base}\\_duplicates` });
+      } catch (err) {
+        toast(`Cartella _duplicates non ancora presente (${err}).`, 'warn');
+      }
+    });
+    $('toggle-dedup-subfolders').addEventListener('click', () => {
+      dedupIncludeSubfolders = !dedupIncludeSubfolders;
+      renderDedupToggles();
+    });
+    $('toggle-dedup-ai').addEventListener('click', () => {
+      dedupUseAi = !dedupUseAi;
+      renderDedupToggles();
+    });
+    $('btn-dedup-start').addEventListener('click', async () => {
+      if (!invoke || !config || dedupRunning) return;
+      const targetDir = $('input-dedup-dir').value.trim();
+      if (!targetDir) {
+        toast('Inserisci o seleziona una cartella da analizzare.', 'warn');
+        return;
+      }
+      readFormIntoConfig();
+      dedupReport = null;
+      dedupExactChecks.clear();
+      dedupPairChoices.clear();
+      $('dedup-s1-val').textContent = '…';
+      $('dedup-s2-val').textContent = '…';
+      $('dedup-s3-val').textContent = dedupUseAi ? '…' : 'OFF';
+      $('dedup-stage-text').textContent = 'Avvio pipeline 3 stadi...';
+      $('dedup-stage-pct').textContent = '0%';
+      $('dedup-progress-fill').style.width = '0%';
+      setDedupRunningUI(true);
+      try {
+        await invoke('start_dedup', {
+          config,
+          request: {
+            target_dir: targetDir,
+            include_subfolders: dedupIncludeSubfolders,
+            use_ai_arbiter: dedupUseAi,
+          },
+        });
+      } catch (err) {
+        setDedupRunningUI(false);
+        toast(`Impossibile avviare analisi duplicati: ${err}`, 'crit');
+      }
+    });
+    $('btn-dedup-stop').addEventListener('click', async () => {
+      if (!invoke || !dedupRunning) return;
+      await invoke('stop_dedup');
+      toast('Interruzione analisi duplicati richiesta...', 'warn');
+    });
+    $('btn-dedup-clear-cache').addEventListener('click', async () => {
+      if (!invoke || dedupRunning) return;
+      try {
+        await invoke('reset_dedup_cache');
+        toast('Cache hash e verdetti duplicati svuotata.', 'warn');
+      } catch (err) {
+        toast(`Errore reset cache: ${err}`, 'crit');
+      }
+    });
+    document.querySelectorAll('.subtab[data-dedup-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        dedupFilter = btn.dataset.dedupFilter;
+        document.querySelectorAll('.subtab[data-dedup-filter]').forEach((b) => {
+          b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
+        });
+        renderDedupResults();
+      });
+    });
+    $('btn-dedup-move-selected').addEventListener('click', moveSelectedDuplicates);
+
     $('lightbox-close').addEventListener('click', closeLightbox);
     $('lightbox-modal').addEventListener('click', (e) => {
       if (e.target === $('lightbox-modal')) closeLightbox();
@@ -1715,6 +1837,449 @@
         closeLightbox();
       }
     });
+  }
+
+  function renderDedupToggles() {
+    const subBtn = $('toggle-dedup-subfolders');
+    const subLbl = $('toggle-dedup-subfolders-state');
+    if (subBtn && subLbl) {
+      subBtn.setAttribute('aria-checked', dedupIncludeSubfolders ? 'true' : 'false');
+      subLbl.textContent = dedupIncludeSubfolders ? 'ON' : 'OFF';
+    }
+    const aiBtn = $('toggle-dedup-ai');
+    const aiLbl = $('toggle-dedup-ai-state');
+    if (aiBtn && aiLbl) {
+      aiBtn.setAttribute('aria-checked', dedupUseAi ? 'true' : 'false');
+      aiLbl.textContent = dedupUseAi ? 'ON' : 'OFF';
+    }
+  }
+
+  function setDedupRunningUI(running) {
+    dedupRunning = running;
+    $('btn-dedup-start').disabled = running;
+    $('btn-dedup-stop').disabled = !running;
+    $('btn-dedup-clear-cache').disabled = running;
+    $('input-dedup-dir').disabled = running;
+    $('btn-pick-dedup').disabled = running;
+  }
+
+  function handleDedupEvent(ev) {
+    if (!ev) return;
+    switch (ev.kind) {
+      case 'stage': {
+        const pct = ev.total > 0 ? Math.min(100, Math.round((ev.current / ev.total) * 100)) : ev.stage === 1 ? 15 : 50;
+        $('dedup-stage-text').textContent = `[Stadio ${ev.stage}] ${ev.title} — ${ev.detail}`;
+        $('dedup-stage-pct').textContent = `${pct}%`;
+        $('dedup-progress-fill').style.width = `${pct}%`;
+        break;
+      }
+      case 'finished': {
+        setDedupRunningUI(false);
+        dedupReport = ev.report;
+        initDedupDefaultsFromReport(dedupReport);
+        renderDedupStats(dedupReport);
+        renderDedupResults();
+        $('dedup-stage-pct').textContent = '100%';
+        $('dedup-progress-fill').style.width = '100%';
+        const s = dedupReport.stats;
+        const msg = dedupReport.cancelled
+          ? 'Analisi duplicati interrotta (risultati parziali).'
+          : `Completato in ${(s.total_ms / 1000).toFixed(2)}s: ${s.stage1_exact_duplicates} esatti, ${s.stage2_visual_pairs} visivi, ${s.stage3_ai_evaluated + s.stage3_cache_hits} AI.`;
+        $('dedup-stage-text').textContent = msg;
+        toast(msg, dedupReport.cancelled || s.stage3_errors > 0 ? 'warn' : 'ok');
+        break;
+      }
+      case 'error': {
+        setDedupRunningUI(false);
+        $('dedup-stage-text').textContent = `Errore: ${ev.message}`;
+        toast(`Errore analisi duplicati: ${ev.message}`, 'crit');
+        break;
+      }
+    }
+  }
+
+  function defaultChoiceForPair(pair) {
+    if (pair.kind === 'ai_different' || pair.kind === 'ai_error_fallback' || pair.kind === 'ambiguous_pending') {
+      return 'keep_both';
+    }
+    if (pair.preferred_file === 'A') return 'keep_a';
+    if (pair.preferred_file === 'B') return 'keep_b';
+    return 'keep_both';
+  }
+
+  function initDedupDefaultsFromReport(report) {
+    dedupExactChecks.clear();
+    dedupPairChoices.clear();
+    if (!report) return;
+    (report.exact_groups || []).forEach((grp) => {
+      (grp.duplicates || []).forEach((d) => dedupExactChecks.add(d.path));
+    });
+    (report.similar_pairs || []).forEach((pair) => {
+      dedupPairChoices.set(pair.id, defaultChoiceForPair(pair));
+    });
+  }
+
+  function collectSelectedDuplicatePaths() {
+    if (!dedupReport) return [];
+    const out = new Set();
+    dedupExactChecks.forEach((p) => out.add(p));
+    (dedupReport.similar_pairs || []).forEach((pair) => {
+      const choice = dedupPairChoices.get(pair.id) || 'keep_both';
+      if (choice === 'keep_a') {
+        out.add(pair.file_b.path);
+      } else if (choice === 'keep_b') {
+        out.add(pair.file_a.path);
+      }
+    });
+    return Array.from(out);
+  }
+
+  function updateDedupSelectionSummary() {
+    const selected = collectSelectedDuplicatePaths();
+    $('dedup-selected-summary').textContent = `${selected.length} file selezionati per _duplicates\\`;
+    $('btn-dedup-move-selected').disabled = dedupRunning || selected.length === 0;
+  }
+
+  function renderDedupStats(report) {
+    if (!report) return;
+    const s = report.stats || {};
+    $('dedup-s1-val').textContent = `${s.stage1_exact_duplicates || 0} dup (${s.stage1_exact_groups || 0} grp)`;
+    $('dedup-s1-meta').textContent = `${s.stage1_ms || 0}ms · hash ${s.stage1_hashed_files || 0} (cache ${s.stage1_cache_hits || 0})`;
+
+    $('dedup-s2-val').textContent = `${s.stage2_visual_pairs || 0} visivi · ${s.stage2_ambiguous_pairs || 0} amb.`;
+    $('dedup-s2-meta').textContent = `${s.stage2_ms || 0}ms · dHash ${s.stage2_dhash_computed || 0} (cache ${s.stage2_cache_hits || 0})`;
+
+    $('dedup-s3-val').textContent = `${s.stage3_duplicates || 0} dup · ${s.stage3_bursts || 0} burst`;
+    $('dedup-s3-meta').textContent = `${s.stage3_ms || 0}ms · AI ${s.stage3_ai_evaluated || 0} (cache ${s.stage3_cache_hits || 0}, err ${s.stage3_errors || 0})`;
+
+    const totalHits = (s.stage1_exact_duplicates || 0) + (report.similar_pairs || []).filter((p) => p.kind !== 'ai_different').length;
+    $('tab-dedup-count').textContent = String(totalHits);
+  }
+
+  function attachDedupThumb(btn, filePath, filename, observer) {
+    btn.title = `Clicca per ingrandire (${filePath})`;
+    if (thumbCache.has(filePath)) {
+      renderThumbImage(btn, thumbCache.get(filePath), filename);
+    } else {
+      btn.innerHTML = `<div class="fb-thumb-placeholder"><svg class="i"><use href="#image"></use></svg><span class="fb-thumb-status">CARICO...</span></div>`;
+      btn.dataset.dedupPath = filePath;
+      btn.dataset.dedupName = filename;
+      observer.observe(btn);
+    }
+    btn.addEventListener('click', () => openLightbox(filePath, filename));
+  }
+
+  async function moveDuplicatePaths(paths) {
+    if (!invoke || !dedupReport) return;
+    if (!paths || paths.length === 0) {
+      toast('Nessun duplicato selezionato da spostare.', 'warn');
+      return;
+    }
+    try {
+      const res = await invoke('move_duplicates', {
+        targetDir: dedupReport.target_dir,
+        filePaths: paths,
+      });
+      if (res.errors && res.errors.length > 0) {
+        toast(`Spostati ${res.moved}, errori: ${res.errors.length} (${res.errors[0]})`, 'crit');
+      } else {
+        toast(`${res.moved} file spostati in _duplicates\\ (saltati ${res.skipped}).`);
+      }
+      const movedSet = new Set(paths.map((p) => p.toLowerCase()));
+      dedupReport.exact_groups = (dedupReport.exact_groups || [])
+        .map((g) => ({
+          ...g,
+          duplicates: (g.duplicates || []).filter((d) => !movedSet.has(d.path.toLowerCase())),
+        }))
+        .filter((g) => g.duplicates.length > 0);
+      dedupReport.similar_pairs = (dedupReport.similar_pairs || []).filter(
+        (pair) => !movedSet.has(pair.file_a.path.toLowerCase()) && !movedSet.has(pair.file_b.path.toLowerCase())
+      );
+      movedSet.forEach((lp) => {
+        for (const p of Array.from(dedupExactChecks)) {
+          if (p.toLowerCase() === lp) dedupExactChecks.delete(p);
+        }
+      });
+      renderDedupResults();
+      refreshReview();
+      refreshScan();
+    } catch (err) {
+      toast(`Errore spostamento in _duplicates: ${err}`, 'crit');
+    }
+  }
+
+  async function moveSelectedDuplicates() {
+    await moveDuplicatePaths(collectSelectedDuplicatePaths());
+  }
+
+  function renderDedupResults() {
+    if (dedupObserver) {
+      dedupObserver.disconnect();
+      dedupObserver = null;
+    }
+    dedupGen += 1;
+    const gen = dedupGen;
+    const host = $('dedup-results-list');
+
+    if (!dedupReport) {
+      updateDedupSelectionSummary();
+      return;
+    }
+
+    const showExact = dedupFilter === 'all' || dedupFilter === 'exact';
+    const exactGroups = showExact ? dedupReport.exact_groups || [] : [];
+    const pairs = (dedupReport.similar_pairs || []).filter((pair) => {
+      if (dedupFilter === 'all') return true;
+      if (dedupFilter === 'exact') return false;
+      if (dedupFilter === 'visual') return pair.kind === 'visual_duplicate';
+      if (dedupFilter === 'ai') return pair.kind === 'ai_duplicate' || pair.kind === 'ai_burst_keep_best' || pair.kind === 'ambiguous_pending';
+      if (dedupFilter === 'different') return pair.kind === 'ai_different' || pair.kind === 'ai_error_fallback';
+      return true;
+    });
+
+    if (exactGroups.length === 0 && pairs.length === 0) {
+      host.innerHTML = `
+        <div class="empty-state">
+          <svg class="i" style="width: 28px; height: 28px; color: var(--turquoise);"><use href="#circle-check"></use></svg>
+          <div class="hint" style="margin: 0;">Nessun risultato in questa vista (${dedupReport.total_scanned} file scansionati).</div>
+        </div>
+      `;
+      updateDedupSelectionSummary();
+      return;
+    }
+
+    host.innerHTML = '';
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          observer.unobserve(entry.target);
+          const filePath = entry.target.dataset.dedupPath;
+          const fileName = entry.target.dataset.dedupName;
+          if (!filePath || gen !== dedupGen) return;
+          if (thumbCache.has(filePath)) {
+            renderThumbImage(entry.target, thumbCache.get(filePath), fileName);
+            return;
+          }
+          invoke('get_image_thumbnail', { path: filePath, maxSize: 180 })
+            .then((dataUrl) => {
+              if (thumbCache.size >= 200) {
+                const oldestKey = thumbCache.keys().next().value;
+                if (oldestKey !== undefined) thumbCache.delete(oldestKey);
+              }
+              thumbCache.set(filePath, dataUrl);
+              if (gen === dedupGen) renderThumbImage(entry.target, dataUrl, fileName);
+            })
+            .catch(() => {
+              if (gen === dedupGen) {
+                const lbl = entry.target.querySelector('.fb-thumb-status');
+                if (lbl) lbl.textContent = 'NO PREVIEW';
+              }
+            });
+        });
+      },
+      { root: host, rootMargin: '200px' }
+    );
+    dedupObserver = observer;
+
+    exactGroups.forEach((grp) => {
+      const card = document.createElement('div');
+      card.className = 'dedup-group-card';
+
+      const head = document.createElement('div');
+      head.className = 'dedup-group-head';
+      head.innerHTML = `
+        <div class="row-wrap">
+          <span class="badge badge--ok">DUPLICATI ESATTI (BLAKE3)</span>
+          <span class="small-tag mono">${formatBytes(grp.size_bytes)} · ${grp.duplicates.length} copie</span>
+        </div>
+        <span class="small-tag mono">${grp.blake3.slice(0, 16)}…</span>
+      `;
+      card.appendChild(head);
+
+      const renderFileRow = (meta, isCanonical) => {
+        const row = document.createElement('div');
+        row.className = 'dedup-dup-row' + (isCanonical ? ' is-canonical' : '');
+
+        if (isCanonical) {
+          const keepBadge = document.createElement('span');
+          keepBadge.className = 'badge badge--ok';
+          keepBadge.textContent = 'CANONICO';
+          row.appendChild(keepBadge);
+        } else {
+          const chk = document.createElement('input');
+          chk.type = 'checkbox';
+          chk.className = 'dedup-check';
+          chk.checked = dedupExactChecks.has(meta.path);
+          chk.addEventListener('change', (e) => {
+            if (e.target.checked) dedupExactChecks.add(meta.path);
+            else dedupExactChecks.delete(meta.path);
+            updateDedupSelectionSummary();
+          });
+          row.appendChild(chk);
+        }
+
+        const tBtn = document.createElement('button');
+        tBtn.type = 'button';
+        tBtn.className = 'dedup-thumb-btn dedup-thumb-btn--sm';
+        attachDedupThumb(tBtn, meta.path, meta.filename, observer);
+        row.appendChild(tBtn);
+
+        const info = document.createElement('div');
+        info.className = 'dedup-side-meta';
+        info.innerHTML = `<div class="review-filename"></div><div class="small-tag mono"></div>`;
+        info.querySelector('.review-filename').textContent = meta.filename;
+        info.querySelector('.small-tag').textContent = meta.path;
+        row.appendChild(info);
+
+        const actions = document.createElement('div');
+        actions.className = 'row-wrap';
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'btn btn--sm btn--muted btn-copy-inline';
+        copyBtn.title = `Copia nome (${meta.filename})`;
+        copyBtn.innerHTML = '<svg class="i"><use href="#copy"></use></svg>';
+        copyBtn.addEventListener('click', () => copyTextToClipboard(meta.filename));
+        const revBtn = document.createElement('button');
+        revBtn.type = 'button';
+        revBtn.className = 'btn btn--sm btn--muted btn-copy-inline';
+        revBtn.title = 'Mostra in Esplora File';
+        revBtn.innerHTML = '<svg class="i"><use href="#folder"></use></svg>';
+        revBtn.addEventListener('click', () => invoke('reveal_in_explorer', { path: meta.path }));
+        actions.appendChild(copyBtn);
+        actions.appendChild(revBtn);
+
+        if (!isCanonical) {
+          const moveOneBtn = document.createElement('button');
+          moveOneBtn.type = 'button';
+          moveOneBtn.className = 'btn btn--sm btn--active';
+          moveOneBtn.textContent = 'Sposta';
+          moveOneBtn.addEventListener('click', () => moveDuplicatePaths([meta.path]));
+          actions.appendChild(moveOneBtn);
+        }
+
+        row.appendChild(actions);
+        return row;
+      };
+
+      card.appendChild(renderFileRow(grp.canonical, true));
+      grp.duplicates.forEach((d) => card.appendChild(renderFileRow(d, false)));
+      host.appendChild(card);
+    });
+
+    pairs.forEach((pair) => {
+      const card = document.createElement('div');
+      card.className = 'dedup-pair-card';
+      const choice = dedupPairChoices.get(pair.id) || 'keep_both';
+
+      const buildSide = (sideLabel, meta, isKeepSide, isMoveSide) => {
+        const side = document.createElement('div');
+        side.className = 'dedup-side' + (isKeepSide ? ' is-preferred' : '') + (isMoveSide ? ' is-marked-move' : '');
+
+        const tBtn = document.createElement('button');
+        tBtn.type = 'button';
+        tBtn.className = 'dedup-thumb-btn';
+        attachDedupThumb(tBtn, meta.path, meta.filename, observer);
+        side.appendChild(tBtn);
+
+        const sMeta = document.createElement('div');
+        sMeta.className = 'dedup-side-meta';
+        const resStr = meta.width && meta.height ? `${meta.width}×${meta.height}` : 'res. n/d';
+        const catStr = meta.category ? ` · ${meta.category}` : '';
+        sMeta.innerHTML = `
+          <div class="row-wrap">
+            <span class="badge ${isKeepSide ? 'badge--ok' : 'badge--muted'}">${sideLabel}${isKeepSide ? ' ★' : ''}</span>
+            <span class="review-filename"></span>
+          </div>
+          <div class="small-tag mono">${resStr} · ${formatBytes(meta.size_bytes)}${catStr}</div>
+          <div class="row-wrap"></div>
+        `;
+        sMeta.querySelector('.review-filename').textContent = meta.filename;
+        const btnWrap = sMeta.querySelectorAll('.row-wrap')[1];
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'btn btn--sm btn--muted btn-copy-inline';
+        copyBtn.title = `Copia nome (${meta.filename})`;
+        copyBtn.innerHTML = '<svg class="i"><use href="#copy"></use></svg>';
+        copyBtn.addEventListener('click', () => copyTextToClipboard(meta.filename));
+        const revBtn = document.createElement('button');
+        revBtn.type = 'button';
+        revBtn.className = 'btn btn--sm btn--muted btn-copy-inline';
+        revBtn.title = 'Mostra in Esplora File';
+        revBtn.innerHTML = '<svg class="i"><use href="#folder"></use></svg>';
+        revBtn.addEventListener('click', () => invoke('reveal_in_explorer', { path: meta.path }));
+        btnWrap.appendChild(copyBtn);
+        btnWrap.appendChild(revBtn);
+
+        side.appendChild(sMeta);
+        return side;
+      };
+
+      const sideA = buildSide('FOTO A', pair.file_a, choice === 'keep_a', choice === 'keep_b');
+      const sideB = buildSide('FOTO B', pair.file_b, choice === 'keep_b', choice === 'keep_a');
+
+      const center = document.createElement('div');
+      center.className = 'dedup-center-meta';
+
+      const kindLabelMap = {
+        visual_duplicate: ['VISIVO ≤3 BIT', 'badge--ok'],
+        ai_duplicate: ['AI: DUPLICATO', 'badge--ok'],
+        ai_burst_keep_best: ['AI: RAFFICA', 'badge--warn'],
+        ai_different: ['AI: DIVERSE', 'badge--muted'],
+        ambiguous_pending: ['AMBIGUO', 'badge--warn'],
+        ai_error_fallback: ['ERRORE AI (SICURO)', 'badge--crit'],
+      };
+      const [badgeText, badgeCls] = kindLabelMap[pair.kind] || [pair.kind.toUpperCase(), 'badge--muted'];
+
+      const badges = document.createElement('div');
+      badges.className = 'row-wrap';
+      badges.style.justifyContent = 'center';
+      badges.innerHTML = `
+        <span class="badge ${badgeCls}">${badgeText}</span>
+        <span class="badge badge--muted">${pair.hamming_distance}/64 bit</span>
+        ${pair.from_cache ? '<span class="badge badge--muted">CACHE</span>' : ''}
+      `;
+      center.appendChild(badges);
+
+      const reason = document.createElement('div');
+      reason.className = 'dedup-reason';
+      reason.textContent = pair.reason;
+      center.appendChild(reason);
+
+      const sel = document.createElement('select');
+      sel.className = 'field-select mono';
+      sel.style.width = '100%';
+      sel.innerHTML = `
+        <option value="keep_both">Mantieni entrambi</option>
+        <option value="keep_a">Tieni A → sposta B</option>
+        <option value="keep_b">Tieni B → sposta A</option>
+      `;
+      sel.value = choice;
+      sel.addEventListener('change', (e) => {
+        dedupPairChoices.set(pair.id, e.target.value);
+        renderDedupResults();
+      });
+      center.appendChild(sel);
+
+      if (choice !== 'keep_both') {
+        const applyOneBtn = document.createElement('button');
+        applyOneBtn.type = 'button';
+        applyOneBtn.className = 'btn btn--sm btn--active';
+        applyOneBtn.textContent = choice === 'keep_a' ? 'Sposta B' : 'Sposta A';
+        applyOneBtn.addEventListener('click', () => {
+          const target = choice === 'keep_a' ? pair.file_b.path : pair.file_a.path;
+          moveDuplicatePaths([target]);
+        });
+        center.appendChild(applyOneBtn);
+      }
+
+      card.appendChild(sideA);
+      card.appendChild(center);
+      card.appendChild(sideB);
+      host.appendChild(card);
+    });
+
+    updateDedupSelectionSummary();
   }
 
   async function openLightbox(filePath, title) {
@@ -2260,7 +2825,11 @@
     fbState.open = true;
     fbState.target = target;
     $('fb-modal-title').textContent =
-      target === 'source' ? 'Seleziona cartella sorgente' : 'Seleziona cartella destinazione';
+      target === 'source'
+        ? 'Seleziona cartella sorgente'
+        : target === 'dest'
+        ? 'Seleziona cartella destinazione'
+        : 'Seleziona cartella per controllo duplicati';
     $('folder-modal').hidden = false;
     document.body.classList.add('no-scroll');
 
@@ -2300,6 +2869,9 @@
       try {
         await listen('sort-event', (event) => {
           handleSortEvent(event.payload);
+        });
+        await listen('dedup-event', (event) => {
+          handleDedupEvent(event.payload);
         });
       } catch (err) {
         toast(`Errore listener eventi: ${err}`, 'crit');

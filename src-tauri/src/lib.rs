@@ -1,5 +1,6 @@
 mod browser;
 mod config;
+mod dedup;
 mod history;
 mod review;
 mod sorter;
@@ -13,6 +14,7 @@ use config::{
     parse_categories_json, profile_file_path, sanitize_profile_name, save_categories_profile,
     save_config_to, AppConfig, CategoryItem, CategoryProfileInfo,
 };
+use dedup::{clear_dedup_cache, move_duplicates_to_folder, run_dedup_job, DedupMoveResult, DedupRequest};
 use history::{load_history_from, save_history_to, RunHistoryEntry};
 use review::{apply_review_decisions, list_review_items, ReviewApplyResult, ReviewDecision, ReviewItem};
 use sorter::{
@@ -28,6 +30,11 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
 
 struct SorterState {
+    running: Arc<AtomicBool>,
+    cancel: Arc<AtomicBool>,
+}
+
+struct DedupState {
     running: Arc<AtomicBool>,
     cancel: Arc<AtomicBool>,
 }
@@ -48,6 +55,10 @@ fn profiles_dir_path(app: &AppHandle) -> PathBuf {
 
 fn history_file_path(app: &AppHandle) -> PathBuf {
     app_data_dir(app).join("history.json")
+}
+
+fn dedup_cache_file_path(app: &AppHandle) -> PathBuf {
+    app_data_dir(app).join("dedup_cache.json")
 }
 
 fn open_file_or_dir_with_os(path: &Path) -> Result<(), String> {
@@ -342,7 +353,7 @@ fn create_folder_in(parent_path: String, name: String) -> Result<String, String>
 #[tauri::command]
 async fn get_image_thumbnail(path: String, max_size: Option<u32>) -> Result<String, String> {
     let p = PathBuf::from(path.trim());
-    let size = max_size.unwrap_or(180).clamp(64, 320);
+    let size = max_size.unwrap_or(180).clamp(64, 1024);
     tokio::task::spawn_blocking(move || prepare_image_data_url(&p, size, 72))
         .await
         .map_err(|e| format!("Errore thread anteprima: {e}"))?
@@ -420,6 +431,58 @@ fn apply_review(
     decisions: Vec<ReviewDecision>,
 ) -> Result<ReviewApplyResult, String> {
     apply_review_decisions(&config, &decisions)
+}
+
+#[tauri::command]
+async fn start_dedup(
+    app: AppHandle,
+    state: State<'_, DedupState>,
+    config: AppConfig,
+    request: DedupRequest,
+) -> Result<(), String> {
+    if request.target_dir.trim().is_empty() {
+        return Err("Seleziona una cartella da analizzare per i duplicati.".to_string());
+    }
+    if state
+        .running
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err("Una ricerca duplicati è già in corso.".to_string());
+    }
+    state.cancel.store(false, Ordering::SeqCst);
+
+    let history = load_history_from(&history_file_path(&app));
+    let cache_path = dedup_cache_file_path(&app);
+    let running = Arc::clone(&state.running);
+    let cancel = Arc::clone(&state.cancel);
+
+    tauri::async_runtime::spawn(async move {
+        run_dedup_job(app, config, request, history, cache_path, running, cancel).await;
+    });
+
+    Ok(())
+}
+
+#[tauri::command]
+fn stop_dedup(state: State<'_, DedupState>) -> bool {
+    if state.running.load(Ordering::SeqCst) {
+        state.cancel.store(true, Ordering::SeqCst);
+        true
+    } else {
+        false
+    }
+}
+
+#[tauri::command]
+fn move_duplicates(target_dir: String, file_paths: Vec<String>) -> Result<DedupMoveResult, String> {
+    let dir = PathBuf::from(target_dir.trim());
+    move_duplicates_to_folder(&dir, &file_paths)
+}
+
+#[tauri::command]
+fn reset_dedup_cache(app: AppHandle) -> Result<(), String> {
+    clear_dedup_cache(&dedup_cache_file_path(&app))
 }
 
 #[tauri::command]
@@ -504,6 +567,10 @@ pub fn run() {
             running: Arc::new(AtomicBool::new(false)),
             cancel: Arc::new(AtomicBool::new(false)),
         })
+        .manage(DedupState {
+            running: Arc::new(AtomicBool::new(false)),
+            cancel: Arc::new(AtomicBool::new(false)),
+        })
         .invoke_handler(tauri::generate_handler![
             get_config,
             save_config,
@@ -528,6 +595,10 @@ pub fn run() {
             clear_history,
             get_review_items,
             apply_review,
+            start_dedup,
+            stop_dedup,
+            move_duplicates,
+            reset_dedup_cache,
             open_in_explorer,
             reveal_in_explorer
         ])

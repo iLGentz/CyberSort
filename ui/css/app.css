@@ -1054,3 +1054,159 @@
     justify-content: flex-end;
   }
 }
+
+/* ==================== DUPLICATI (DEDUP 3 STADI) ==================== */
+.dedup-stage-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.dedup-stage-card {
+  padding: 10px 12px;
+  border: 1px solid var(--border-soft);
+  border-left: 3px solid var(--turquoise);
+  background: rgba(0, 0, 0, .32);
+  display: grid;
+  gap: 4px;
+}
+
+.dedup-stage-card.is-s2 {
+  border-left-color: var(--yellow);
+}
+
+.dedup-stage-card.is-s3 {
+  border-left-color: var(--pink, #ff2e88);
+}
+
+.dedup-stage-val {
+  font: 700 20px/1.15 var(--font-mono);
+  color: var(--text);
+}
+
+.dedup-group-card {
+  border: 1px solid var(--border-soft);
+  border-left: 3px solid var(--turquoise);
+  background: rgba(6, 4, 10, .5);
+  padding: 10px 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.dedup-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dedup-dup-row {
+  display: grid;
+  grid-template-columns: auto 64px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(0, 0, 0, .28);
+}
+
+.dedup-dup-row.is-canonical {
+  border-color: var(--turquoise);
+  background: rgba(0, 240, 255, .06);
+}
+
+.dedup-thumb-btn {
+  width: 84px;
+  height: 84px;
+  padding: 0;
+  border: 1px solid var(--border-soft);
+  background: rgba(0, 0, 0, .55);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  cursor: zoom-in;
+  flex: 0 0 auto;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+}
+
+.dedup-thumb-btn--sm {
+  width: 64px;
+  height: 64px;
+}
+
+.dedup-thumb-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.dedup-pair-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 230px minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-soft);
+  background: rgba(6, 4, 10, .5);
+  align-items: center;
+}
+
+.dedup-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(0, 0, 0, .28);
+}
+
+.dedup-side.is-preferred {
+  border-color: var(--turquoise);
+  background: rgba(0, 240, 255, .07);
+}
+
+.dedup-side.is-marked-move {
+  border-color: var(--yellow);
+  background: rgba(255, 210, 0, .06);
+}
+
+.dedup-side-meta {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  flex: 1 1 auto;
+}
+
+.dedup-center-meta {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  text-align: center;
+  padding: 4px 6px;
+}
+
+.dedup-reason {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-dim);
+  word-break: break-word;
+}
+
+.dedup-check {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--yellow);
+  cursor: pointer;
+}
+
+@media (max-width: 900px) {
+  .dedup-stage-grid {
+    grid-template-columns: 1fr;
+  }
+  .dedup-pair-card {
+    grid-template-columns: 1fr;
+  }
+}

@@ -159,7 +159,7 @@ fn sniff_file_kind(path: &Path) -> Result<FileKind, String> {
     Ok(FileKind::Unknown)
 }
 
-fn normalized_extensions(cfg: &AppConfig) -> HashSet<String> {
+pub(crate) fn normalized_extensions(cfg: &AppConfig) -> HashSet<String> {
     cfg.valid_extensions
         .iter()
         .map(|ext| {
@@ -173,7 +173,7 @@ fn normalized_extensions(cfg: &AppConfig) -> HashSet<String> {
         .collect()
 }
 
-fn file_extension_lower(path: &Path) -> String {
+pub(crate) fn file_extension_lower(path: &Path) -> String {
     path.extension()
         .and_then(|e| e.to_str())
         .map(|e| format!(".{}", e.to_lowercase()))
@@ -597,7 +597,7 @@ fn decode_video_first_frame_mf(_path: &Path, _mime: &str) -> Result<DynamicImage
     Err("File video con estensione immagine errata (estrazione frame supportata solo su Windows).".to_string())
 }
 
-fn open_image_any(path: &Path) -> Result<DynamicImage, String> {
+pub(crate) fn open_image_any(path: &Path) -> Result<DynamicImage, String> {
     let kind = sniff_file_kind(path)?;
 
     match kind {
@@ -640,7 +640,7 @@ fn open_image_any(path: &Path) -> Result<DynamicImage, String> {
     }
 }
 
-fn encode_jpeg_data_url(
+pub(crate) fn encode_jpeg_data_url(
     img: &DynamicImage,
     max_size: u32,
     jpeg_quality: u8,
