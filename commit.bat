@@ -54,7 +54,7 @@ if not exist "%exe_path%" (
     exit /b 1
 )
 
-gh release view "%tag%" >nul 2>&1
+ gh release view "%tag%" >nul 2>&1
 if not errorlevel 1 (
     echo Release "%tag%" esistente: caricamento .exe in corso...
     gh release upload "%tag%" "%exe_path%" --clobber
