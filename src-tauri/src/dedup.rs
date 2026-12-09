@@ -180,6 +180,15 @@ pub struct DedupReport {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct DedupScanSummary {
+    pub dir_exists: bool,
+    pub total_files: usize,
+    pub valid_count: usize,
+    pub ignored_count: usize,
+    pub cached_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DedupEvent {
     Stage {
@@ -941,6 +950,94 @@ fn collect_valid_images_skipping_duplicates(
             }
             collect_valid_images_skipping_duplicates(&path, true, valid_exts, out);
         }
+    }
+}
+
+fn collect_all_files_skipping_duplicates(dir: &Path, recursive: bool, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file() {
+            out.push(path);
+        } else if recursive && path.is_dir() {
+            let is_dup_dir = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n.eq_ignore_ascii_case(DUPLICATES_FOLDER_NAME))
+                .unwrap_or(false);
+            if is_dup_dir {
+                continue;
+            }
+            collect_all_files_skipping_duplicates(&path, true, out);
+        }
+    }
+}
+
+pub fn scan_dedup_folder(
+    cfg: &AppConfig,
+    target_dir: &str,
+    include_subfolders: bool,
+    cache_path: &Path,
+) -> DedupScanSummary {
+    let trimmed = target_dir.trim();
+    if trimmed.is_empty() {
+        return DedupScanSummary {
+            dir_exists: false,
+            total_files: 0,
+            valid_count: 0,
+            ignored_count: 0,
+            cached_count: 0,
+        };
+    }
+    let dir = Path::new(trimmed);
+    if !dir.exists() || !dir.is_dir() {
+        return DedupScanSummary {
+            dir_exists: false,
+            total_files: 0,
+            valid_count: 0,
+            ignored_count: 0,
+            cached_count: 0,
+        };
+    }
+
+    let valid_exts = normalized_extensions(cfg);
+    let mut all_paths = Vec::new();
+    collect_all_files_skipping_duplicates(dir, include_subfolders, &mut all_paths);
+    let total_files = all_paths.len();
+    let valid_paths: Vec<PathBuf> = all_paths
+        .into_iter()
+        .filter(|p| valid_exts.contains(&file_extension_lower(p)))
+        .collect();
+    let valid_count = valid_paths.len();
+    let ignored_count = total_files.saturating_sub(valid_count);
+
+    let cache = load_dedup_cache(cache_path);
+    let mut cached_count = 0usize;
+    for p in valid_paths {
+        let Ok(meta) = fs::metadata(&p) else {
+            continue;
+        };
+        let (mtime_secs, mtime_nanos) = file_mtime(&meta);
+        let key = normalize_path_key(&p.to_string_lossy());
+        if let Some(entry) = cache.files.get(&key) {
+            if entry.size_bytes == meta.len()
+                && entry.mtime_secs == mtime_secs
+                && entry.mtime_nanos == mtime_nanos
+                && entry.dhash.is_some()
+            {
+                cached_count += 1;
+            }
+        }
+    }
+
+    DedupScanSummary {
+        dir_exists: true,
+        total_files,
+        valid_count,
+        ignored_count,
+        cached_count,
     }
 }
 
@@ -4094,5 +4191,38 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn test_scan_dedup_folder_counts_valid_ignored_and_skips_duplicates() {
+        let root = std::env::temp_dir().join("smista_foto_dedup_scan_summary_test");
+        let _ = fs::remove_dir_all(&root);
+        let sub = root.join("sub");
+        let dup = root.join(DUPLICATES_FOLDER_NAME);
+        fs::create_dir_all(&sub).unwrap();
+        fs::create_dir_all(&dup).unwrap();
+
+        make_solid_png(&root.join("a.png"), 32, 32, 10, 20, 30);
+        make_solid_png(&sub.join("b.png"), 32, 32, 40, 50, 60);
+        make_solid_png(&dup.join("quarantined.png"), 32, 32, 10, 20, 30);
+        fs::write(root.join("notes.txt"), b"ignore me").unwrap();
+
+        let cfg = AppConfig::default();
+        let cache_path = root.join("dedup_cache.json");
+
+        let flat = scan_dedup_folder(&cfg, &root.to_string_lossy(), false, &cache_path);
+        assert!(flat.dir_exists);
+        assert_eq!(flat.total_files, 2);
+        assert_eq!(flat.valid_count, 1);
+        assert_eq!(flat.ignored_count, 1);
+        assert_eq!(flat.cached_count, 0);
+
+        let rec = scan_dedup_folder(&cfg, &root.to_string_lossy(), true, &cache_path);
+        assert!(rec.dir_exists);
+        assert_eq!(rec.total_files, 3);
+        assert_eq!(rec.valid_count, 2);
+        assert_eq!(rec.ignored_count, 1);
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

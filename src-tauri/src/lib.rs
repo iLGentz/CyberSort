@@ -14,7 +14,10 @@ use config::{
     parse_categories_json, profile_file_path, sanitize_profile_name, save_categories_profile,
     save_config_to, AppConfig, CategoryItem, CategoryProfileInfo,
 };
-use dedup::{clear_dedup_cache, move_duplicates_to_folder, run_dedup_job, DedupMoveResult, DedupRequest};
+use dedup::{
+    clear_dedup_cache, move_duplicates_to_folder, run_dedup_job, scan_dedup_folder,
+    DedupMoveResult, DedupRequest, DedupScanSummary,
+};
 use history::{load_history_from, save_history_to, RunHistoryEntry};
 use review::{apply_review_decisions, list_review_items, ReviewApplyResult, ReviewDecision, ReviewItem};
 use sorter::{
@@ -486,6 +489,17 @@ fn reset_dedup_cache(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn scan_dedup_dir(
+    app: AppHandle,
+    config: AppConfig,
+    target_dir: String,
+    include_subfolders: bool,
+) -> DedupScanSummary {
+    let cache_path = dedup_cache_file_path(&app);
+    scan_dedup_folder(&config, &target_dir, include_subfolders, &cache_path)
+}
+
+#[tauri::command]
 fn stop_sorting(state: State<'_, SorterState>) -> bool {
     if state.running.load(Ordering::SeqCst) {
         state.cancel.store(true, Ordering::SeqCst);
@@ -597,6 +611,7 @@ pub fn run() {
             apply_review,
             start_dedup,
             stop_dedup,
+            scan_dedup_dir,
             move_duplicates,
             reset_dedup_cache,
             open_in_explorer,

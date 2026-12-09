@@ -47,13 +47,25 @@
   let dedupPairChoices = new Map();
   let dedupObserver = null;
   let dedupGen = 0;
+  const SORT_AVG_SEC_KEY = 'cybersort_sort_avg_sec_v1';
+  const DEDUP_RATES_KEY = 'cybersort_dedup_rates_v1';
+
   let dedupRunStartMs = null;
   let dedupElapsedTimer = null;
+  let lastDedupScan = null;
+  let dedupPreRunEstMs = 0;
+  let dedupCurrentStage = 0;
+  let dedupStage3StartMs = null;
+  let dedupStage3Current = 0;
+  let dedupStage3Total = 0;
   let sessionCounts = {};
   let photoEaseTimer = null;
   let currentPhotoPct = 0;
   let runStartMs = null;
   let elapsedTimer = null;
+  let lastSortValidCount = 0;
+  let sortRunTotal = 0;
+  let sortRunDone = 0;
 
   const thumbCache = new Map();
   let fbRoots = [];
@@ -90,6 +102,111 @@
     return `${pad2(mins)}:${pad2(secs)}.${tenths}`;
   }
 
+  function formatEtaDuration(totalSecs) {
+    if (!Number.isFinite(totalSecs) || totalSecs <= 0) return '0s';
+    if (totalSecs < 1) return '< 1s';
+    const rounded = Math.round(totalSecs);
+    if (rounded < 60) return `~${rounded}s`;
+    const mins = Math.floor(rounded / 60);
+    const secs = rounded % 60;
+    if (mins < 60) return secs > 0 ? `~${mins}m ${secs}s` : `~${mins}m`;
+    const hours = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return remMins > 0 ? `~${hours}h ${remMins}m` : `~${hours}h`;
+  }
+
+  function loadSortAvgSec() {
+    try {
+      const val = Number(localStorage.getItem(SORT_AVG_SEC_KEY));
+      if (Number.isFinite(val) && val >= 0.15 && val <= 30) return val;
+    } catch (_) {
+      // Ignore storage errors
+    }
+    return 1.8;
+  }
+
+  function saveSortAvgSec(sec) {
+    if (!Number.isFinite(sec) || sec <= 0) return;
+    const clamped = Math.max(0.15, Math.min(30, sec));
+    try {
+      localStorage.setItem(SORT_AVG_SEC_KEY, String(Number(clamped.toFixed(3))));
+    } catch (_) {
+      // Ignore storage errors
+    }
+  }
+
+  function loadDedupRates() {
+    const defaults = { hashSecPerUncached: 0.16, aiSecPerPair: 1.6 };
+    try {
+      const raw = localStorage.getItem(DEDUP_RATES_KEY);
+      if (!raw) return defaults;
+      const parsed = JSON.parse(raw);
+      return {
+        hashSecPerUncached:
+          Number.isFinite(parsed?.hashSecPerUncached) && parsed.hashSecPerUncached >= 0.01 && parsed.hashSecPerUncached <= 10
+            ? parsed.hashSecPerUncached
+            : defaults.hashSecPerUncached,
+        aiSecPerPair:
+          Number.isFinite(parsed?.aiSecPerPair) && parsed.aiSecPerPair >= 0.1 && parsed.aiSecPerPair <= 30
+            ? parsed.aiSecPerPair
+            : defaults.aiSecPerPair,
+      };
+    } catch (_) {
+      return defaults;
+    }
+  }
+
+  function saveDedupRates(rates) {
+    try {
+      localStorage.setItem(
+        DEDUP_RATES_KEY,
+        JSON.stringify({
+          hashSecPerUncached: Number(Math.max(0.01, Math.min(10, rates.hashSecPerUncached)).toFixed(4)),
+          aiSecPerPair: Number(Math.max(0.1, Math.min(30, rates.aiSecPerPair)).toFixed(3)),
+        })
+      );
+    } catch (_) {
+      // Ignore storage errors
+    }
+  }
+
+  function updateSortPreRunEta() {
+    const badge = $('sort-eta-badge');
+    if (isRunning) return;
+    if (lastSortValidCount <= 0) {
+      if (badge) badge.textContent = 'Stima: —';
+      if (runStartMs == null && $('elapsed-meta') && $('elapsed-time')?.textContent === '00:00.0') {
+        $('elapsed-meta').textContent = 'In attesa di avvio';
+      }
+      return;
+    }
+    const estSecs = lastSortValidCount * loadSortAvgSec();
+    const label = formatEtaDuration(estSecs);
+    if (badge) badge.textContent = `Stima: ${label}`;
+    if (runStartMs == null && $('elapsed-meta') && $('elapsed-time')?.textContent === '00:00.0') {
+      $('elapsed-meta').textContent = `Previsti ${label} per ${lastSortValidCount} immagini`;
+    }
+  }
+
+  function updateSortLiveEta() {
+    if (!isRunning || runStartMs == null || sortRunTotal <= 0) return;
+    const elapsedMs = Math.max(0, performance.now() - runStartMs);
+    const badge = $('sort-eta-badge');
+    let remMs = 0;
+    if (sortRunDone <= 0) {
+      remMs = Math.max(0, sortRunTotal * loadSortAvgSec() * 1000 - elapsedMs);
+    } else {
+      const msPerFile = elapsedMs / sortRunDone;
+      remMs = msPerFile * Math.max(0, sortRunTotal - sortRunDone);
+      if ($('elapsed-meta')) {
+        $('elapsed-meta').textContent = `~${(msPerFile / 1000).toFixed(1)}s / file · ${sortRunDone}/${sortRunTotal}`;
+      }
+    }
+    if (badge) {
+      badge.textContent = remMs > 0 ? `Restanti: ${formatEtaDuration(remMs / 1000)}` : 'Quasi finito...';
+    }
+  }
+
   function resetElapsedDisplay() {
     if (elapsedTimer) {
       clearInterval(elapsedTimer);
@@ -99,7 +216,7 @@
     const box = $('elapsed-time')?.parentElement;
     if (box) box.classList.remove('is-running');
     if ($('elapsed-time')) $('elapsed-time').textContent = '00:00.0';
-    if ($('elapsed-meta')) $('elapsed-meta').textContent = 'In attesa di avvio';
+    updateSortPreRunEta();
   }
 
   function startElapsedTimer() {
@@ -112,14 +229,16 @@
     if (box) box.classList.add('is-running');
     $('elapsed-time').textContent = '00:00.0';
     $('elapsed-meta').textContent = 'In elaborazione...';
+    updateSortLiveEta();
     elapsedTimer = setInterval(() => {
       if (runStartMs != null) {
         $('elapsed-time').textContent = formatElapsed(performance.now() - runStartMs);
+        updateSortLiveEta();
       }
     }, 100);
   }
 
-  function stopElapsedTimer(totalDone) {
+  function stopElapsedTimer(totalDone, saveCalibration = false, wasCancelled = false) {
     if (elapsedTimer) {
       clearInterval(elapsedTimer);
       elapsedTimer = null;
@@ -128,15 +247,22 @@
     if (box) box.classList.remove('is-running');
     if (runStartMs == null) {
       $('elapsed-time').textContent = '00:00.0';
-      $('elapsed-meta').textContent = 'In attesa di avvio';
+      if ($('sort-eta-badge')) $('sort-eta-badge').textContent = 'Stima: —';
+      updateSortPreRunEta();
       return;
     }
     const elapsedMs = Math.max(0, performance.now() - runStartMs);
     runStartMs = null;
     $('elapsed-time').textContent = formatElapsed(elapsedMs);
+    if ($('sort-eta-badge')) {
+      $('sort-eta-badge').textContent = wasCancelled ? 'Interrotto' : 'Completato';
+    }
     if (totalDone > 0) {
-      const avgSec = (elapsedMs / 1000 / totalDone).toFixed(1);
-      $('elapsed-meta').textContent = `~${avgSec}s / file (${totalDone} totali)`;
+      const avgSec = elapsedMs / 1000 / totalDone;
+      if (saveCalibration && !wasCancelled) {
+        saveSortAvgSec(avgSec);
+      }
+      $('elapsed-meta').textContent = `~${avgSec.toFixed(1)}s / file (${totalDone} totali)`;
     } else {
       $('elapsed-meta').textContent = 'Completato';
     }
@@ -630,6 +756,7 @@
         config.valid_extensions.splice(idx, 1);
         renderExtensions();
         refreshScan();
+        refreshDedupScan();
       });
       chip.appendChild(lbl);
       chip.appendChild(del);
@@ -704,6 +831,7 @@
     readFormIntoConfig();
     try {
       const summary = await invoke('scan_source', { config });
+      lastSortValidCount = summary.source_exists ? summary.valid_count : 0;
       $('kpi-valid').textContent = String(summary.valid_count);
       $('kpi-ignored').textContent = String(summary.ignored_count);
       $('overlap-warning').hidden = !summary.source_inside_dest;
@@ -712,6 +840,7 @@
         $('source-status-hint').textContent = 'CARTELLA NON TROVATA';
         $('kpi-valid-foot').textContent = 'Percorso sorgente inesistente';
         $('scan-ignored-detail').textContent = 'Controlla il percorso della cartella sorgente.';
+        updateSortPreRunEta();
         return;
       }
 
@@ -727,6 +856,7 @@
         $('kpi-ignored-foot').textContent = `${ignoredEntries.length} tipi → cartella 'esclusi'`;
         $('scan-ignored-detail').textContent = `Estensioni ignorate (andranno in 'esclusi'): ${parts.join(' · ')}`;
       }
+      updateSortPreRunEta();
     } catch (err) {
       toast(`Errore scansione: ${err}`, 'crit');
     }
@@ -1184,6 +1314,8 @@
     switch (ev.kind) {
       case 'started': {
         stopPhotoEase();
+        sortRunTotal = ev.total || 0;
+        sortRunDone = 0;
         logs = [];
         expandedLogIds.clear();
         activeRunHistoryId = null;
@@ -1225,6 +1357,8 @@
       }
       case 'processed': {
         stopPhotoEase();
+        sortRunDone += 1;
+        updateSortLiveEta();
         $('progress-ratio').textContent = `FOTO ${ev.index} / ${ev.total}`;
         $('progress-current-file').textContent = ev.filename;
         if (ev.is_excluded) {
@@ -1256,6 +1390,8 @@
       }
       case 'error': {
         stopPhotoEase();
+        sortRunDone += 1;
+        updateSortLiveEta();
         if (ev.total > 0) {
           $('progress-ratio').textContent = `FOTO ${ev.index} / ${ev.total}`;
         }
@@ -1288,7 +1424,7 @@
         activeRunHistoryId = ev.history_id || null;
         const excl = ev.excluded || 0;
         const totalDone = ev.processed + excl;
-        stopElapsedTimer(totalDone);
+        stopElapsedTimer(totalDone, true, Boolean(ev.cancelled));
         if (ev.cancelled) {
           setStatus('INTERROTTO', 'error');
           $('progress-stage-label').textContent = `Elaborazione interrotta (${ev.processed} ok, ${excl} esclusi, ${ev.errors} errori).`;
@@ -1425,6 +1561,7 @@
       } else if (fbState.target === 'dedup') {
         $('input-dedup-dir').value = fbState.currentPath;
         closeFolderBrowser();
+        refreshDedupScan({ resetTelemetry: true });
       }
     });
 
@@ -1455,6 +1592,7 @@
           refreshScan();
         } else if (target === 'dedup') {
           $('input-dedup-dir').value = picked;
+          refreshDedupScan({ resetTelemetry: true });
         }
       }
     });
@@ -1857,6 +1995,7 @@
         config.valid_extensions.push(ext);
         renderExtensions();
         refreshScan();
+        refreshDedupScan();
         toast(`Estensione ${ext} aggiunta.`);
       }
       $('input-new-ext').value = '';
@@ -1878,6 +2017,7 @@
         populateUI();
         await refreshProfilesUI();
         refreshScan();
+        refreshDedupScan();
         toast('Configurazione ripristinata ai valori predefiniti.', 'warn');
       } catch (err) {
         toast(`Errore reset: ${err}`, 'crit');
@@ -1930,11 +2070,15 @@
     });
 
     // Dedup tab events
+    $('btn-dedup-scan').addEventListener('click', () => refreshDedupScan({ resetTelemetry: true }));
+    $('input-dedup-dir').addEventListener('change', () => refreshDedupScan({ resetTelemetry: true }));
     $('btn-dedup-use-source').addEventListener('click', () => {
       $('input-dedup-dir').value = $('input-source').value.trim();
+      refreshDedupScan({ resetTelemetry: true });
     });
     $('btn-dedup-use-dest').addEventListener('click', () => {
       $('input-dedup-dir').value = $('input-dest').value.trim();
+      refreshDedupScan({ resetTelemetry: true });
     });
     $('btn-pick-dedup').addEventListener('click', () => {
       openFolderBrowser('dedup', $('input-dedup-dir').value);
@@ -1963,10 +2107,12 @@
     $('toggle-dedup-subfolders').addEventListener('click', () => {
       dedupIncludeSubfolders = !dedupIncludeSubfolders;
       renderDedupToggles();
+      refreshDedupScan({ resetTelemetry: true });
     });
     $('toggle-dedup-ai').addEventListener('click', () => {
       dedupUseAi = !dedupUseAi;
       renderDedupToggles();
+      updateDedupPreRunEta();
     });
     $('btn-dedup-start').addEventListener('click', async () => {
       if (!invoke || !config || dedupRunning) return;
@@ -2024,6 +2170,7 @@
       if (!invoke || dedupRunning) return;
       try {
         await invoke('reset_dedup_cache');
+        await refreshDedupScan();
         toast('Cache hash e verdetti duplicati svuotata.', 'warn');
       } catch (err) {
         toast(`Errore reset cache: ${err}`, 'crit');
@@ -2084,9 +2231,132 @@
     dedupRunning = running;
     $('btn-dedup-start').disabled = running;
     $('btn-dedup-stop').disabled = !running;
+    $('btn-dedup-scan').disabled = running;
     $('btn-dedup-clear-cache').disabled = running;
     $('input-dedup-dir').disabled = running;
     $('btn-pick-dedup').disabled = running;
+  }
+
+  function estimateDedupSeconds(scanSummary) {
+    if (!scanSummary || !scanSummary.dir_exists || scanSummary.valid_count < 2) return 0;
+    const valid = scanSummary.valid_count;
+    const cached = Math.min(valid, scanSummary.cached_count || 0);
+    const uncached = Math.max(0, valid - cached);
+    const rates = loadDedupRates();
+    const estAiPairs = dedupUseAi ? Math.min(Math.max(1, Math.round(valid * 0.12)), 40) : 0;
+    return uncached * rates.hashSecPerUncached + cached * 0.004 + estAiPairs * rates.aiSecPerPair;
+  }
+
+  function updateDedupPreRunEta() {
+    const badge = $('dedup-eta-badge');
+    const estSecs = estimateDedupSeconds(lastDedupScan);
+    dedupPreRunEstMs = estSecs * 1000;
+    if (dedupRunning) return;
+    if (!lastDedupScan || !lastDedupScan.dir_exists || lastDedupScan.valid_count < 2) {
+      if (badge) badge.textContent = 'Stima: —';
+      if ($('dedup-elapsed-meta') && dedupRunStartMs == null) {
+        $('dedup-elapsed-meta').textContent = 'In attesa';
+      }
+      return;
+    }
+    const label = formatEtaDuration(estSecs);
+    if (badge) badge.textContent = `Stima: ${label}`;
+    if ($('dedup-elapsed-meta') && dedupRunStartMs == null) {
+      $('dedup-elapsed-meta').textContent = `Previsti ${label}`;
+    }
+  }
+
+  function updateDedupLiveEta() {
+    if (!dedupRunning || dedupRunStartMs == null) return;
+    const badge = $('dedup-eta-badge');
+    if (
+      dedupCurrentStage === 3 &&
+      dedupStage3StartMs != null &&
+      dedupStage3Current >= 1 &&
+      dedupStage3Total > 0
+    ) {
+      const stageElapsed = Math.max(0, performance.now() - dedupStage3StartMs);
+      const remMs = (stageElapsed / dedupStage3Current) * Math.max(0, dedupStage3Total - dedupStage3Current);
+      const lbl = formatEtaDuration(remMs / 1000);
+      if (badge) badge.textContent = remMs > 0 ? `Restanti: ${lbl}` : 'Finalizzazione...';
+      if ($('dedup-elapsed-meta')) $('dedup-elapsed-meta').textContent = remMs > 0 ? `${lbl} rim.` : 'Finalizzazione';
+      return;
+    }
+    if (dedupPreRunEstMs > 0) {
+      const elapsedMs = Math.max(0, performance.now() - dedupRunStartMs);
+      const remMs = Math.max(0, dedupPreRunEstMs - elapsedMs);
+      if (badge) {
+        badge.textContent =
+          remMs > 0 ? `Restanti: ${formatEtaDuration(remMs / 1000)}` : `Stadio ${dedupCurrentStage || 1} in corso...`;
+      }
+    }
+  }
+
+  function resetDedupTelemetry() {
+    if (dedupRunning) return;
+    dedupCurrentStage = 0;
+    dedupStage3StartMs = null;
+    dedupStage3Current = 0;
+    dedupStage3Total = 0;
+    const box = $('dedup-elapsed-time')?.parentElement;
+    if (box) box.classList.remove('is-running');
+    if ($('dedup-elapsed-time')) $('dedup-elapsed-time').textContent = '00:00.0';
+    if ($('dedup-stage-badge')) $('dedup-stage-badge').textContent = 'PRONTO';
+    if ($('dedup-stage-text')) $('dedup-stage-text').textContent = "Pronto per l'analisi duplicati";
+    if ($('dedup-stage-pct')) $('dedup-stage-pct').textContent = '0%';
+    if ($('dedup-progress-fill')) $('dedup-progress-fill').style.width = '0%';
+    if ($('dedup-s1-val')) $('dedup-s1-val').textContent = '—';
+    if ($('dedup-s1-meta')) $('dedup-s1-meta').textContent = 'Dimensione + byte';
+    if ($('dedup-s2-val')) $('dedup-s2-val').textContent = '—';
+    if ($('dedup-s2-meta')) $('dedup-s2-meta').textContent = 'Vicine ≤22 · Lontane ≤12';
+    if ($('dedup-s3-val')) $('dedup-s3-val').textContent = '—';
+    if ($('dedup-s3-meta')) $('dedup-s3-meta').textContent = 'Cluster + migliore';
+  }
+
+  async function refreshDedupScan(options = {}) {
+    if (!invoke || !config) return;
+    if (options && options.resetTelemetry && !dedupRunning) {
+      resetDedupTelemetry();
+    }
+    readFormIntoConfig();
+    const targetDir = ($('input-dedup-dir')?.value || '').trim();
+    if (!targetDir) {
+      lastDedupScan = null;
+      if (!dedupRunning) {
+        if ($('dedup-kpi-scanned')) $('dedup-kpi-scanned').textContent = '0';
+        if ($('dedup-kpi-scanned-foot')) $('dedup-kpi-scanned-foot').textContent = 'Seleziona una cartella';
+      }
+      if ($('dedup-dir-status-hint')) $('dedup-dir-status-hint').textContent = '';
+      updateDedupPreRunEta();
+      return;
+    }
+    try {
+      const summary = await invoke('scan_dedup_dir', {
+        config,
+        targetDir,
+        includeSubfolders: dedupIncludeSubfolders,
+      });
+      lastDedupScan = summary;
+      if (!dedupRunning) {
+        if ($('dedup-kpi-scanned')) $('dedup-kpi-scanned').textContent = String(summary.valid_count || 0);
+        if (!summary.dir_exists) {
+          if ($('dedup-dir-status-hint')) $('dedup-dir-status-hint').textContent = 'CARTELLA NON TROVATA';
+          if ($('dedup-kpi-scanned-foot')) $('dedup-kpi-scanned-foot').textContent = 'Percorso inesistente';
+        } else {
+          const cached = summary.cached_count || 0;
+          const cachedTag = cached > 0 ? ` · ${cached} in cache` : '';
+          if ($('dedup-dir-status-hint')) {
+            $('dedup-dir-status-hint').textContent = `${summary.valid_count} immagini valide su ${summary.total_files} file`;
+          }
+          if ($('dedup-kpi-scanned-foot')) {
+            $('dedup-kpi-scanned-foot').textContent = `${summary.ignored_count} ignorati${cachedTag}`;
+          }
+        }
+      }
+      updateDedupPreRunEta();
+    } catch (err) {
+      toast(`Errore scansione duplicati: ${err}`, 'crit');
+    }
   }
 
   function startDedupElapsedTimer() {
@@ -2095,13 +2365,19 @@
       dedupElapsedTimer = null;
     }
     dedupRunStartMs = performance.now();
+    dedupCurrentStage = 1;
+    dedupStage3StartMs = null;
+    dedupStage3Current = 0;
+    dedupStage3Total = 0;
     const box = $('dedup-elapsed-time')?.parentElement;
     if (box) box.classList.add('is-running');
     if ($('dedup-elapsed-time')) $('dedup-elapsed-time').textContent = '00:00.0';
     if ($('dedup-elapsed-meta')) $('dedup-elapsed-meta').textContent = 'Analisi in corso...';
+    updateDedupLiveEta();
     dedupElapsedTimer = setInterval(() => {
       if (dedupRunStartMs != null && $('dedup-elapsed-time')) {
         $('dedup-elapsed-time').textContent = formatElapsed(performance.now() - dedupRunStartMs);
+        updateDedupLiveEta();
       }
     }, 100);
   }
@@ -2117,6 +2393,8 @@
       $('dedup-elapsed-time').textContent = formatElapsed(performance.now() - dedupRunStartMs);
     }
     dedupRunStartMs = null;
+    dedupCurrentStage = 0;
+    dedupStage3StartMs = null;
     if ($('dedup-elapsed-meta')) {
       $('dedup-elapsed-meta').textContent = metaText || 'Completato';
     }
@@ -2126,11 +2404,20 @@
     if (!ev) return;
     switch (ev.kind) {
       case 'stage': {
+        dedupCurrentStage = ev.stage || 1;
+        if (dedupCurrentStage === 3) {
+          if (ev.current === 0 || dedupStage3StartMs == null) {
+            dedupStage3StartMs = performance.now();
+          }
+          dedupStage3Current = ev.current || 0;
+          dedupStage3Total = ev.total || 0;
+        }
         const pct = ev.total > 0 ? Math.min(100, Math.round((ev.current / ev.total) * 100)) : ev.stage === 1 ? 15 : 50;
         if ($('dedup-stage-badge')) $('dedup-stage-badge').textContent = `STADIO ${ev.stage} / 3`;
         $('dedup-stage-text').textContent = `[Stadio ${ev.stage}] ${ev.title} — ${ev.detail}`;
         $('dedup-stage-pct').textContent = `${pct}%`;
         $('dedup-progress-fill').style.width = `${pct}%`;
+        updateDedupLiveEta();
         break;
       }
       case 'finished': {
@@ -2142,6 +2429,20 @@
         $('dedup-stage-pct').textContent = '100%';
         $('dedup-progress-fill').style.width = '100%';
         const s = dedupReport.stats;
+        if (!dedupReport.cancelled && s) {
+          const prev = loadDedupRates();
+          const next = { ...prev };
+          if ((s.stage2_dhash_computed || 0) >= 3 && (s.stage2_ms || 0) > 0) {
+            next.hashSecPerUncached = s.stage2_ms / 1000 / s.stage2_dhash_computed;
+          }
+          if ((s.stage3_ai_evaluated || 0) >= 1 && (s.stage3_ms || 0) > 0) {
+            next.aiSecPerPair = s.stage3_ms / 1000 / s.stage3_ai_evaluated;
+          }
+          saveDedupRates(next);
+        }
+        if ($('dedup-eta-badge')) {
+          $('dedup-eta-badge').textContent = dedupReport.cancelled ? 'Interrotto' : 'Completato';
+        }
         const clusterCount = (dedupReport.clusters || []).length;
         const clusterDupCount = (dedupReport.clusters || []).reduce((acc, cl) => acc + (cl.duplicates || []).length, 0);
         const msg = dedupReport.cancelled
@@ -2157,6 +2458,7 @@
       }
       case 'error': {
         setDedupRunningUI(false);
+        if ($('dedup-eta-badge')) $('dedup-eta-badge').textContent = 'Errore';
         stopDedupElapsedTimer(`Errore: ${ev.message}`);
         if ($('dedup-stage-badge')) $('dedup-stage-badge').textContent = 'ERRORE';
         $('dedup-stage-text').textContent = `Errore: ${ev.message}`;
@@ -2355,6 +2657,7 @@
       renderDedupResults();
       refreshReview();
       refreshScan();
+      refreshDedupScan();
     } catch (err) {
       toast(`Errore spostamento in _duplicates: ${err}`, 'crit');
     }
@@ -3441,6 +3744,7 @@
       await refreshHistory();
       await refreshReview();
       await refreshScan();
+      await refreshDedupScan();
     } catch (err) {
       toast(`Errore caricamento config: ${err}`, 'crit');
     }

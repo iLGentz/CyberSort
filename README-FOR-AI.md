@@ -6,7 +6,7 @@ This document captures the architecture, invariants, IPC contracts, external API
 
 ## 1. Stack & High-Level Architecture
 
-- **Product / Crate:** `MinervaAIA` (`v0.4.1`, binary `MinervaAIA.exe`, crate `smista-foto-cyber`), Tauri identifier `com.riccardo.smistafoto`, Rust `edition = "2021"`.
+- **Product / Crate:** `MinervaAIA` (`v0.5.0`, binary `MinervaAIA.exe`, crate `smista-foto-cyber`), Tauri identifier `com.riccardo.smistafoto`, Rust `edition = "2021"`.
   - **Versioning Rule (MANDATORY):** Starting from `0.4.0`, **every** modification/update must bump the version (e.g. `0.4.0` → `0.4.1`) consistently across `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `ui/index.html` (`<span class="version">vX.Y.Z-RUST</span>`), and this `README-FOR-AI.md` line.
 - **Backend:** Native Rust + Tauri v2 (`src-tauri/src/`), compiled into a single standalone Windows executable (`MinervaAIA.exe`) with `ui/` embedded at compile time via `tauri_build` (`frontendDist: "../ui"`).
 - **Frontend:** Zero-bundler vanilla HTML/CSS/JS (`ui/index.html`, `ui/css/*.css`, `ui/js/app.js`) using `window.__TAURI__` (`withGlobalTauri: true` in `src-tauri/tauri.conf.json`).
@@ -76,7 +76,7 @@ Key crates & features to respect:
 - `DedupState { running: Arc<AtomicBool>, cancel: Arc<AtomicBool> }`
 Both use atomic `compare_exchange(false, true, ...)` mutual exclusion and RAII `RunningGuard` structs that reset `running` to `false` on any return path.
 
-### Registered Commands (29 total)
+### Registered Commands (30 total)
 Tauri maps Rust snake_case parameter names to camelCase in JS `invoke(cmd, args)`:
 
 1. **Config & API Presets**
@@ -108,6 +108,7 @@ Tauri maps Rust snake_case parameter names to camelCase in JS `invoke(cmd, args)
    - `get_review_items(config: AppConfig) -> Result<Vec<ReviewItem>, String>` (reads `<dest_dir>/<fallback_folder>` and joins newest Top-3 scores from `history.json`)
    - `apply_review(config: AppConfig, decisions: Vec<ReviewDecision>) -> Result<ReviewApplyResult, String>` (uses `config.action` `copy` or `move` with collision protection)
 6. **Duplicates (3-Stage Dedup)**
+   - `scan_dedup_dir(config: AppConfig, target_dir: String, include_subfolders: bool) -> DedupScanSummary` (counts valid/ignored/cached images skipping `_duplicates`)
    - `start_dedup(config: AppConfig, request: DedupRequest) -> Result<(), String>`
    - `stop_dedup() -> bool`
    - `move_duplicates(target_dir: String, file_paths: Vec<String>) -> Result<DedupMoveResult, String>`

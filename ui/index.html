@@ -30,7 +30,7 @@
           <svg class="i"><use href="#save"></use></svg>
           Salva
         </button>
-        <span class="version">v0.4.1-RUST</span>
+        <span class="version">v0.5.0-RUST</span>
       </div>
     </header>
 
@@ -271,7 +271,10 @@
               </div>
 
               <div style="margin-top: 18px;">
-                <div class="panel-label">Tempo totale di elaborazione</div>
+                <div class="row-between" style="margin-bottom: 4px;">
+                  <div class="panel-label" style="margin: 0;">Tempo totale di elaborazione</div>
+                  <span id="sort-eta-badge" class="small-tag mono" style="color: var(--yellow);">Stima: —</span>
+                </div>
                 <div class="elapsed-box">
                   <span id="elapsed-time" class="elapsed-value">00:00.0</span>
                   <span id="elapsed-meta" class="hint" style="margin: 0;">In attesa di avvio</span>
@@ -492,7 +495,7 @@
           <div class="panel-rail"><span class="rail-label">SCAN</span></div>
           <div class="panel-shell">
             <div class="panel-body panel-body--compact">
-              <div class="panel-label">File scansionati</div>
+              <div class="panel-label">Immagini da analizzare</div>
               <div id="dedup-kpi-scanned" class="kpi-value">0</div>
               <div id="dedup-kpi-scanned-foot" class="panel-foot">In attesa di analisi</div>
             </div>
@@ -545,6 +548,10 @@
                   <h2>Controllo Immagini Uguali &amp; Simili</h2>
                 </div>
                 <div class="row-wrap">
+                  <button id="btn-dedup-scan" class="btn btn--sm" type="button" title="Conta le immagini presenti nella cartella">
+                    <svg class="i"><use href="#refresh-cw"></use></svg>
+                    Scansiona
+                  </button>
                   <button id="btn-dedup-use-source" class="btn btn--sm" type="button" title="Usa cartella sorgente">Usa Sorgente</button>
                   <button id="btn-dedup-use-dest" class="btn btn--sm" type="button" title="Usa cartella destinazione">Usa Destinazione</button>
                 </div>
@@ -553,7 +560,7 @@
               <div class="field-group">
                 <label class="field-label" for="input-dedup-dir">
                   <span>Cartella da analizzare</span>
-                  <span class="small-tag">Sposta solo in <code>_duplicates\</code> (mai cancellati)</span>
+                  <span id="dedup-dir-status-hint" class="small-tag" title="Sposta solo in _duplicates\ (mai cancellati)"></span>
                 </label>
                 <div class="input-group">
                   <input id="input-dedup-dir" class="field-input mono" type="text" placeholder="C:\percorso\cartella" />
@@ -628,7 +635,10 @@
               <div style="margin-top: 10px;">
                 <div class="row-between" style="margin-bottom: 5px; flex-wrap: nowrap;">
                   <span id="dedup-stage-text" class="progress-filename">Pronto per l'analisi duplicati</span>
-                  <span id="dedup-stage-pct" class="mono" style="color: var(--turquoise); font-size: 12px; flex: 0 0 auto;">0%</span>
+                  <div class="row-wrap" style="flex: 0 0 auto; gap: 10px;">
+                    <span id="dedup-eta-badge" class="small-tag mono" style="color: var(--yellow);">Stima: —</span>
+                    <span id="dedup-stage-pct" class="mono" style="color: var(--turquoise); font-size: 12px; flex: 0 0 auto;">0%</span>
+                  </div>
                 </div>
                 <div class="progress-track">
                   <div id="dedup-progress-fill" class="progress-fill" style="width: 0%"></div>
