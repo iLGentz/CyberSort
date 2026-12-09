@@ -2,7 +2,7 @@
 setlocal
 
 :: Percorso del tuo file .exe (modifica questo percorso)
-set "exe_path=percorso\del\tuo\file.exe"
+set "exe_path=C:\GIT\CyberSort\src-tauri\target\release\MinervaAIA.exe"
 
 set /p "msg=Inserisci il messaggio di commit: "
 
