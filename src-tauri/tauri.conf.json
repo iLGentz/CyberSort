@@ -1,7 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Smista Foto Cyber",
-  "version": "0.2.0",
+  "productName": "MinervaAIA",
+  "mainBinaryName": "MinervaAIA",
+  "version": "0.4.1",
   "identifier": "com.riccardo.smistafoto",
   "build": {
     "frontendDist": "../ui"
@@ -10,7 +11,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "SMISTA FOTO // CYBER SORT",
+        "title": "MinervaAIA",
         "width": 1240,
         "height": 840,
         "minWidth": 960,

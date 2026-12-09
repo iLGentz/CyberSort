@@ -1193,7 +1193,7 @@ fn parse_stage3_response(
         }
     }
 
-    // 2. Standard CyberSort `/v1/systemone` response: answers.verdict & answers.preferred_file
+    // 2. Standard MinervaAIA `/v1/systemone` response: answers.verdict & answers.preferred_file
     let answers = json_resp
         .get("answers")
         .ok_or_else(|| "Campo 'answers' mancante nella risposta AI.".to_string())?;
@@ -1757,7 +1757,7 @@ fn write_dedup_log_file(log_path: &Path, ctx: &DedupLogContext<'_>) -> Result<()
     let mut out = String::with_capacity(4096);
     let now = Local::now().format("%Y-%m-%d %H:%M:%S");
 
-    let _ = writeln!(out, "=== CYBERSORT DEDUP LOG (v3) ===");
+    let _ = writeln!(out, "=== MINERVAAIA DEDUP LOG (v3) ===");
     let _ = writeln!(out, "Data/Ora: {}", now);
     let _ = writeln!(out, "Cartella analizzata: {}", ctx.report.target_dir);
     let _ = writeln!(out, "Includi sottocartelle: {}", ctx.req.include_subfolders);

@@ -12,7 +12,7 @@ if ([string]::IsNullOrWhiteSpace($repoRoot)) {
 
 $tauriDir = Join-Path $repoRoot "src-tauri"
 $appJsPath = Join-Path $repoRoot "ui\js\app.js"
-$exePath = Join-Path $tauriDir "target\release\smista-foto-cyber.exe"
+$exePath = Join-Path $tauriDir "target\release\MinervaAIA.exe"
 
 if (-not (Test-Path $tauriDir)) {
     throw "Cartella src-tauri non trovata in '$repoRoot'."
@@ -29,13 +29,13 @@ if (-not (Test-Path $cargo)) {
     throw "cargo.exe non trovato. Installa Rust o aggiungilo al PATH."
 }
 
-Write-Host "=== CyberSort Build & Run ===" -ForegroundColor Cyan
+Write-Host "=== MinervaAIA Build & Run ===" -ForegroundColor Cyan
 Write-Host "Repo:  $repoRoot"
 Write-Host "Cargo: $cargo"
 
-$running = Get-Process -Name "smista-foto-cyber" -ErrorAction SilentlyContinue
+$running = Get-Process -Name "MinervaAIA" -ErrorAction SilentlyContinue
 if ($null -ne $running) {
-    Write-Host "Chiusura istanze aperte di smista-foto-cyber..." -ForegroundColor Yellow
+    Write-Host "Chiusura istanze aperte di MinervaAIA..." -ForegroundColor Yellow
     $running | Stop-Process -Force
     Start-Sleep -Seconds 1
 }
@@ -83,7 +83,7 @@ if (-not (Test-Path $exePath)) {
 
 if (-not $NoLaunch) {
     $proc = Start-Process -FilePath $exePath -WorkingDirectory (Split-Path $exePath -Parent) -PassThru
-    Write-Host "Avviato smista-foto-cyber.exe (PID $($proc.Id)) -> $exePath" -ForegroundColor Green
+    Write-Host "Avviato MinervaAIA.exe (PID $($proc.Id)) -> $exePath" -ForegroundColor Green
 } else {
     Write-Host "Build completata (-NoLaunch) -> $exePath" -ForegroundColor Green
 }

@@ -1,16 +1,17 @@
-# CyberSort (`smista-foto-cyber`) — Technical Guide for AI Agents
+# MinervaAIA (`smista-foto-cyber`) — Technical Guide for AI Agents
 
-This document captures the architecture, invariants, IPC contracts, external API protocols, persistence layout, and build/test pitfalls of **CyberSort** so an AI assistant can safely modify or extend the project without rediscovering them from scratch.
+This document captures the architecture, invariants, IPC contracts, external API protocols, persistence layout, and build/test pitfalls of **MinervaAIA** so an AI assistant can safely modify or extend the project without rediscovering them from scratch.
 
 ---
 
 ## 1. Stack & High-Level Architecture
 
-- **Product / Crate:** `smista-foto-cyber` (`v0.2.0`), Tauri identifier `com.riccardo.smistafoto`, Rust `edition = "2021"`.
-- **Backend:** Native Rust + Tauri v2 (`src-tauri/src/`), compiled into a single standalone Windows executable (`smista-foto-cyber.exe`) with `ui/` embedded at compile time via `tauri_build` (`frontendDist: "../ui"`).
+- **Product / Crate:** `MinervaAIA` (`v0.4.1`, binary `MinervaAIA.exe`, crate `smista-foto-cyber`), Tauri identifier `com.riccardo.smistafoto`, Rust `edition = "2021"`.
+  - **Versioning Rule (MANDATORY):** Starting from `0.4.0`, **every** modification/update must bump the version (e.g. `0.4.0` → `0.4.1`) consistently across `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `ui/index.html` (`<span class="version">vX.Y.Z-RUST</span>`), and this `README-FOR-AI.md` line.
+- **Backend:** Native Rust + Tauri v2 (`src-tauri/src/`), compiled into a single standalone Windows executable (`MinervaAIA.exe`) with `ui/` embedded at compile time via `tauri_build` (`frontendDist: "../ui"`).
 - **Frontend:** Zero-bundler vanilla HTML/CSS/JS (`ui/index.html`, `ui/css/*.css`, `ui/js/app.js`) using `window.__TAURI__` (`withGlobalTauri: true` in `src-tauri/tauri.conf.json`).
 - **Design System:** **Cyber UI Kit v0.4** (`ui/css/tokens.css`, `ui/css/style.css`, font `NeuromaxCoolFuturisticGamingLogo-KV6LZ.otf`, 93-symbol SVG sprite `ui/assets/icons/sprite.svg`).
-  - **Rule:** Treat `tokens.css` and `style.css` as read-only design-system primitives. Put all CyberSort-specific styling inside `ui/css/app.css`.
+  - **Rule:** Treat `tokens.css` and `style.css` as read-only design-system primitives. Put all MinervaAIA-specific styling inside `ui/css/app.css`.
 - **Target OS specifics:** Primary target is **Windows 10/11 (64-bit)** using WebView2, COM Windows Imaging Component (WIC), Windows Media Foundation (MF), and `explorer.exe`. Non-Windows `#[cfg(not(target_os = "windows"))]` stubs exist so library code stays portable where possible, while `HEIC`/RAW/video decoding depends on Windows COM APIs.
 
 ---
@@ -131,7 +132,7 @@ Tauri maps Rust snake_case parameter names to camelCase in JS `invoke(cmd, args)
 
 ## 5. External `/v1/systemone` AI Protocol
 
-CyberSort does **not** use OpenAI chat-completions free-text JSON. It talks to a structured classification endpoint (`/v1/systemone`, e.g., `http://127.0.0.1:1234/v1/systemone` or `http://localhost:8888/v1/systemone`) with optional `Authorization: Bearer <api_key>`.
+MinervaAIA does **not** use OpenAI chat-completions free-text JSON. It talks to a structured classification endpoint (`/v1/systemone`, e.g., `http://127.0.0.1:1234/v1/systemone` or `http://localhost:8888/v1/systemone`) with optional `Authorization: Bearer <api_key>`.
 
 ### A. Single-Image Sorting (`sorter.rs`)
 - **Request:**
@@ -243,7 +244,7 @@ Both sorting and dedup reuse `sorter::open_image_any(path)`:
 ## 10. Build, Test, Lint & Pitfalls Checklist
 
 1. **Standard Build Script:** Run `powershell .\build-and-run.ps1` from `C:\GIT\CyberSort` (supports `-SkipTests` and `-NoLaunch`).
-2. **Stop Running App First:** On Windows, `target\release\smista-foto-cyber.exe` is file-locked while open (and WebView2 returns `0x800700AA` if a second instance tries to share the same WebView2 user-data dir). Always `Stop-Process -Name "smista-foto-cyber" -Force` before `cargo build --release`.
+2. **Stop Running App First:** On Windows, `target\release\MinervaAIA.exe` is file-locked while open (and WebView2 returns `0x800700AA` if a second instance tries to share the same WebView2 user-data dir). Always `Stop-Process -Name "MinervaAIA" -Force` before `cargo build --release`.
 3. **Strict Clippy Gate:** `cargo clippy --release --all-targets -- -D warnings` must pass with **zero warnings** (`clippy::too_many_arguments`, `large_enum_variant`, `manual_clamp`, `type_complexity`, `manual_flatten` are enforced).
 4. **Test Suite:** `cargo test --release --lib` (currently 28 unit tests across `config`, `sorter`, `browser`, `history`, `review`, `dedup`). Use `node --check ui\js\app.js` for frontend syntax checks.
 5. **Windows PowerShell 5.1 Shell Rules:** Do not chain commands with `&&` or `||` in PowerShell scripts meant for Windows 10/11 default shell; use `; if ($LASTEXITCODE -ne 0) { ... }`.

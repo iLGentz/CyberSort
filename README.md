@@ -1,4 +1,4 @@
-# CyberSort (`Smista Foto Cyber`)
+# MinervaAIA (`smista-foto-cyber`)
 
 Applicazione desktop per Windows sviluppata in **Rust + Tauri v2** con interfaccia **Cyber UI Kit v0.4**, progettata per classificare e organizzare automaticamente raccolte fotografiche tramite un'API locale o remota di visione/classificazione (`/v1/systemone`), senza alcuna dipendenza da Python a runtime.
 
@@ -10,7 +10,7 @@ Applicazione desktop per Windows sviluppata in **Rust + Tauri v2** con interfacc
 
 1. Vai alla pagina delle release su GitHub:  
    **https://github.com/iLGentz/CyberSort/releases**
-2. Scarica l'eseguibile **`smista-foto-cyber.exe`**.
+2. Scarica l'eseguibile **`MinervaAIA.exe`**.
 3. Avvialo direttamente con un doppio clic: interfaccia HTML/CSS/JS, font, icone SVG e motore Rust sono già tutti incorporati dentro quel singolo file `.exe`.
 
 #### Requisiti sul PC di destinazione
@@ -58,7 +58,7 @@ cargo build --release
 
 Al termine, l'eseguibile finale si trova in:
 ```text
-src-tauri\target\release\smista-foto-cyber.exe
+src-tauri\target\release\MinervaAIA.exe
 ```
 
 ---
@@ -138,7 +138,7 @@ flowchart TD
 
 ### Come ragiona con le distanze e con le raffiche (Cluster)
 
-CyberSort valuta la distanza (`min(dHash, pHash, crop70%)` su `64 bit`), la compatibilità cromatica e la **prossimità temporale**:
+MinervaAIA valuta la distanza (`min(dHash, pHash, crop70%)` su `64 bit`), la compatibilità cromatica e la **prossimità temporale**:
 
 ```mermaid
 flowchart LR
@@ -147,7 +147,7 @@ flowchart LR
 
 - **Gestione metadati mancanti:** se mancano i tag EXIF (es. screenshot, foto WhatsApp), il motore prova prima la sequenza numerica del nome file (`IMG_3612` ↔ `IMG_3613`); se anche i nomi non sono sequenziali e le date file sono tutte identiche (es. copia in blocco), applica automaticamente la soglia prudente (`no_meta <= 13 bit`).
 - **Esclusione cluster in UI:** se un gruppo o cluster trovato non va toccato, premi **Escludi cluster** (o **Escludi gruppo**) direttamente nella scheda **Duplicati** per conservare tutte le sue foto intatte.
-- **Perché unisce a catena (Clustering transitivo):** se fai 4 scatti di fila (`Foto 1`, `Foto 2`, `Foto 3`, `Foto 4`), può capitare che la `Foto 1` e la `Foto 4` sembrino un po' più lontane tra loro, ma `1 ≈ 2`, `2 ≈ 3` e `3 ≈ 4`. Invece di ragionare a coppie scollegate (che lascerebbero vive più foto dello stesso gruppo), CyberSort usa un algoritmo **Union-Find** per fonderle in **un unico Cluster**.
+- **Perché unisce a catena (Clustering transitivo):** se fai 4 scatti di fila (`Foto 1`, `Foto 2`, `Foto 3`, `Foto 4`), può capitare che la `Foto 1` e la `Foto 4` sembrino un po' più lontane tra loro, ma `1 ≈ 2`, `2 ≈ 3` e `3 ≈ 4`. Invece di ragionare a coppie scollegate (che lascerebbero vive più foto dello stesso gruppo), MinervaAIA usa un algoritmo **Union-Find** per fonderle in **un unico Cluster**.
 - **Come sceglie l'unica foto da salvare («la più bella»):** dentro ogni cluster ogni scatto riceve un punteggio combinato (**60% valutazione AI singola foto + 40% punteggio oggettivo**, dove pesano nitidezza `60%`, megapixel `25%` e peso file `15%`). Così vince davvero lo scatto più nitido e meglio riuscito, mentre gli altri `N - 1` vengono proposti per lo spostamento in `_duplicates\`.
 - **Cache locale & Log trasparente:** tutto quello che è già stato calcolato viene salvato in `dedup_cache.json` (indicizzato per dimensione e data di modifica), così rieseguendo il controllo non ricalcola nulla. Ogni controllo genera inoltre un riepilogo leggibile riga-per-riga in `dedup_last.log` per sapere cosa ha deciso il programma o il modello per ogni singola immagine.
 
@@ -156,7 +156,7 @@ flowchart LR
 ## Come funziona a livello informatico
 
 ### Architettura generale
-**CyberSort** è un'applicazione **Tauri v2** composta da due livelli che comunicano tramite IPC (`invoke` per comandi request/response ed `emit`/`listen` per eventi asincroni):
+**MinervaAIA** è un'applicazione **Tauri v2** composta da due livelli che comunicano tramite IPC (`invoke` per comandi request/response ed `emit`/`listen` per eventi asincroni):
 
 1. **Backend nativo Rust (`src-tauri/src/`):** gestisce filesystem, decodifica immagini/video, chiamate HTTP asincrone, stato concorrente e persistenza su disco.
 2. **Frontend WebView2 (`ui/`):** interfaccia HTML/CSS/JS vanilla basata sui token e componenti di **Cyber UI Kit v0.4**, senza bundler Node a runtime. In compilazione, `tauri_build` incorpora tutta la cartella `ui/` dentro il binario finale.
@@ -187,7 +187,7 @@ CyberSort/
     ├── css/
     │   ├── tokens.css             # Palette e design token Cyber UI Kit v0.4
     │   ├── style.css              # Componenti base del kit (.rail-panel, .cp-toggle, .cp-selector...)
-    │   └── app.css                # Stili specifici di CyberSort (modale explorer, top-3 log, review, dedup cluster, timer)
+    │   └── app.css                # Stili specifici di MinervaAIA (modale explorer, top-3 log, review, dedup cluster, timer)
     └── js/
         └── app.js                 # Controller UI, gestione eventi Tauri e coda lazy thumbnail
 ```
