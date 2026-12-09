@@ -621,9 +621,15 @@ pub(crate) fn open_image_any(path: &Path) -> Result<DynamicImage, String> {
                 }),
             }
         }
-        FileKind::HeifImage | FileKind::RawOrTiff => {
-            // Windows WIC decodes HEIF/HEIC/DNG natively and applies container rotation (irot)
+        FileKind::HeifImage => {
+            // Windows WIC decodes HEIF/HEIC natively and applies container rotation (irot)
             decode_with_wic(path)
+        }
+        FileKind::RawOrTiff => {
+            // Windows WIC decodes DNG/TIFF natively, then apply EXIF Orientation tag
+            let img = decode_with_wic(path)?;
+            let orientation = read_exif_orientation(path);
+            Ok(apply_exif_orientation(img, orientation))
         }
         FileKind::VideoQuickTimeOrMp4(mime) => decode_video_first_frame_mf(path, mime),
         FileKind::Unknown => {

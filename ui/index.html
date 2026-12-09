@@ -491,123 +491,190 @@
 
     <!-- ==================== TAB 4: DUPLICATI ==================== -->
     <section class="screen" data-screen="dedup" hidden>
-      <div class="rail-panel is-active">
-        <div class="panel-rail"><span class="rail-label">DEDUP</span></div>
-        <div class="panel-shell">
-          <div class="panel-body">
-            <div class="row-between">
-              <div>
-                <div class="panel-label">Pipeline 3 stadi · BLAKE3 + dHash 64-bit + Decision Model</div>
-                <h2>Controllo Immagini Uguali &amp; Simili</h2>
-              </div>
-              <div class="row-wrap">
-                <button id="btn-dedup-use-source" class="btn btn--sm" type="button" title="Usa cartella sorgente">Usa Sorgente</button>
-                <button id="btn-dedup-use-dest" class="btn btn--sm" type="button" title="Usa cartella destinazione">Usa Destinazione</button>
-              </div>
+      <div class="kpi-grid dedup-kpi-grid">
+        <div class="rail-panel is-selected">
+          <div class="panel-rail"><span class="rail-label">SCAN</span></div>
+          <div class="panel-shell">
+            <div class="panel-body panel-body--compact">
+              <div class="panel-label">File scansionati</div>
+              <div id="dedup-kpi-scanned" class="kpi-value">0</div>
+              <div id="dedup-kpi-scanned-foot" class="panel-foot">In attesa di analisi</div>
             </div>
+          </div>
+        </div>
 
-            <div class="field-group" style="margin-top: 12px;">
-              <label class="field-label" for="input-dedup-dir">
-                <span>Cartella da analizzare</span>
-                <span class="small-tag">I file confermati vengono spostati in <code>_duplicates\</code> (mai cancellati)</span>
-              </label>
-              <div class="input-group">
-                <input id="input-dedup-dir" class="field-input mono" type="text" placeholder="C:\percorso\cartella" />
-                <button id="btn-pick-dedup" class="btn" type="button" title="Scegli cartella">
+        <div class="rail-panel is-priority">
+          <div class="panel-rail"><span class="rail-label">EXACT</span></div>
+          <div class="panel-shell">
+            <div class="panel-body panel-body--compact">
+              <div class="panel-label">Duplicati esatti</div>
+              <div id="dedup-kpi-exact" class="kpi-value kpi-value--warn">0</div>
+              <div id="dedup-kpi-exact-foot" class="panel-foot">Stadio 1 · BLAKE3</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="rail-panel">
+          <div class="panel-rail"><span class="rail-label">CLUSTERS</span></div>
+          <div class="panel-shell">
+            <div class="panel-body panel-body--compact">
+              <div class="panel-label">Cluster visivi / raffica</div>
+              <div id="dedup-kpi-clusters" class="kpi-value">0</div>
+              <div id="dedup-kpi-clusters-foot" class="panel-foot">Stadio 2+3 · 0 copie</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="rail-panel is-active">
+          <div class="panel-rail"><span class="rail-label">READY</span></div>
+          <div class="panel-shell">
+            <div class="panel-body panel-body--compact">
+              <div class="panel-label">Pronti per _duplicates\</div>
+              <div id="dedup-kpi-selected" class="kpi-value">0</div>
+              <div id="dedup-kpi-selected-foot" class="panel-foot">Nessun file selezionato</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="dedup-top-grid">
+        <!-- Configurazione & Controlli -->
+        <div class="rail-panel is-active">
+          <div class="panel-rail"><span class="rail-label">DEDUP IO</span></div>
+          <div class="panel-shell">
+            <div class="panel-body">
+              <div class="row-between">
+                <div>
+                  <div class="panel-label">Pipeline 3 stadi · BLAKE3 + Hash/Crop/Colore + AI</div>
+                  <h2>Controllo Immagini Uguali &amp; Simili</h2>
+                </div>
+                <div class="row-wrap">
+                  <button id="btn-dedup-use-source" class="btn btn--sm" type="button" title="Usa cartella sorgente">Usa Sorgente</button>
+                  <button id="btn-dedup-use-dest" class="btn btn--sm" type="button" title="Usa cartella destinazione">Usa Destinazione</button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="input-dedup-dir">
+                  <span>Cartella da analizzare</span>
+                  <span class="small-tag">Sposta solo in <code>_duplicates\</code> (mai cancellati)</span>
+                </label>
+                <div class="input-group">
+                  <input id="input-dedup-dir" class="field-input mono" type="text" placeholder="C:\percorso\cartella" />
+                  <button id="btn-pick-dedup" class="btn" type="button" title="Scegli cartella">
+                    <svg class="i"><use href="#folder"></use></svg>
+                    Sfoglia
+                  </button>
+                  <button id="btn-open-dedup" class="btn btn--muted" type="button" title="Apri cartella in Esplora File">
+                    <svg class="i"><use href="#external-link"></use></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="dedup-toggles-row">
+                <div class="dedup-toggle-chip" title="Scansiona ricorsivamente (esclude sempre _duplicates\)">
+                  <span class="dedup-toggle-label">Includi sottocartelle</span>
+                  <button id="toggle-dedup-subfolders" class="cp-toggle" role="switch" aria-checked="true" type="button">
+                    <span id="toggle-dedup-subfolders-state" class="cp-toggle-state">ON</span>
+                    <span class="cp-toggle-track"><span class="cp-toggle-thumb"></span></span>
+                  </button>
+                </div>
+                <div class="dedup-toggle-chip" title="Doppia soglia EXIF/sequenza + crop 70% + filtro colore prima dell'AI">
+                  <span class="dedup-toggle-label">Arbitro AI (Stadio 3)</span>
+                  <button id="toggle-dedup-ai" class="cp-toggle" role="switch" aria-checked="true" type="button">
+                    <span id="toggle-dedup-ai-state" class="cp-toggle-state">ON</span>
+                    <span class="cp-toggle-track"><span class="cp-toggle-thumb"></span></span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="dedup-actions-row">
+                <button id="btn-dedup-start" class="btn btn--important btn--cut" type="button">
+                  <svg class="i"><use href="#scan"></use></svg>
+                  Avvia Analisi Duplicati
+                </button>
+                <button id="btn-dedup-stop" class="btn btn--danger" type="button" disabled>
+                  <svg class="i"><use href="#x"></use></svg>
+                  Interrompi
+                </button>
+                <button id="btn-dedup-clear-cache" class="btn btn--muted btn--sm" type="button" title="Svuota cache hash e verdetti salvati">
+                  <svg class="i"><use href="#refresh-cw"></use></svg>
+                  Reset Cache
+                </button>
+                <button id="btn-dedup-open-folder" class="btn btn--muted btn--sm" type="button" title="Apri la cartella _duplicates in Esplora File">
                   <svg class="i"><use href="#folder"></use></svg>
-                  Sfoglia
-                </button>
-                <button id="btn-open-dedup" class="btn btn--muted" type="button" title="Apri cartella in Esplora File">
-                  <svg class="i"><use href="#external-link"></use></svg>
+                  Apri _duplicates
                 </button>
               </div>
             </div>
+          </div>
+        </div>
 
-            <div class="grid-2" style="margin-top: 10px;">
-              <div class="row-between" style="padding: 8px 10px; border: 1px solid var(--border-subtle); background: rgba(0,0,0,.22);">
+        <!-- Telemetria Pipeline -->
+        <div class="rail-panel is-selected">
+          <div class="panel-rail"><span class="rail-label">PIPELINE</span></div>
+          <div class="panel-shell">
+            <div class="panel-body">
+              <div class="row-between">
                 <div>
-                  <div class="field-label" style="margin-bottom: 2px;"><span>Includi sottocartelle</span></div>
-                  <div class="hint" style="margin: 0;">Esclude sempre la cartella <code>_duplicates\</code></div>
+                  <div class="panel-label">Avanzamento 3 stadi</div>
+                  <h2>Telemetria</h2>
                 </div>
-                <button id="toggle-dedup-subfolders" class="cp-toggle" role="switch" aria-checked="true" type="button">
-                  <span id="toggle-dedup-subfolders-state" class="cp-toggle-state">ON</span>
-                  <span class="cp-toggle-track"><span class="cp-toggle-thumb"></span></span>
-                </button>
-              </div>
-
-              <div class="row-between" style="padding: 8px 10px; border: 1px solid var(--border-subtle); background: rgba(0,0,0,.22);">
-                <div>
-                  <div class="field-label" style="margin-bottom: 2px;"><span>Arbitraggio Decision Model (Stadio 3)</span></div>
-                  <div class="hint" style="margin: 0;">Valuta solo coppie ambigue (distanza 4..8 bit)</div>
+                <div class="row-wrap">
+                  <div class="elapsed-box dedup-elapsed-inline">
+                    <span id="dedup-elapsed-time" class="elapsed-value">00:00.0</span>
+                    <span id="dedup-elapsed-meta" class="hint" style="margin: 0;">In attesa</span>
+                  </div>
+                  <span id="dedup-stage-badge" class="photo-counter-badge">PRONTO</span>
                 </div>
-                <button id="toggle-dedup-ai" class="cp-toggle" role="switch" aria-checked="true" type="button">
-                  <span id="toggle-dedup-ai-state" class="cp-toggle-state">ON</span>
-                  <span class="cp-toggle-track"><span class="cp-toggle-thumb"></span></span>
-                </button>
               </div>
-            </div>
 
-            <div class="btn-stack" style="margin-top: 14px;">
-              <button id="btn-dedup-start" class="btn btn--important btn--cut" type="button">
-                <svg class="i"><use href="#scan"></use></svg>
-                Avvia Analisi Duplicati
-              </button>
-              <button id="btn-dedup-stop" class="btn btn--danger" type="button" disabled>
-                <svg class="i"><use href="#x"></use></svg>
-                Interrompi
-              </button>
-              <button id="btn-dedup-clear-cache" class="btn btn--muted" type="button" title="Svuota cache hash e verdetti salvati">
-                <svg class="i"><use href="#refresh-cw"></use></svg>
-                Reset Cache
-              </button>
-              <button id="btn-dedup-open-folder" class="btn btn--muted" type="button" title="Apri la cartella _duplicates in Esplora File">
-                <svg class="i"><use href="#folder"></use></svg>
-                Apri _duplicates
-              </button>
-            </div>
+              <div style="margin-top: 10px;">
+                <div class="row-between" style="margin-bottom: 5px; flex-wrap: nowrap;">
+                  <span id="dedup-stage-text" class="progress-filename">Pronto per l'analisi duplicati</span>
+                  <span id="dedup-stage-pct" class="mono" style="color: var(--turquoise); font-size: 12px; flex: 0 0 auto;">0%</span>
+                </div>
+                <div class="progress-track">
+                  <div id="dedup-progress-fill" class="progress-fill" style="width: 0%"></div>
+                </div>
+              </div>
 
-            <div class="dedup-stage-grid">
-              <div class="dedup-stage-card is-s1">
-                <div class="panel-label">Stadio 1 · Duplicati Esatti</div>
-                <div id="dedup-s1-val" class="dedup-stage-val">—</div>
-                <div id="dedup-s1-meta" class="small-tag mono">Dimensione + BLAKE3</div>
-              </div>
-              <div class="dedup-stage-card is-s2">
-                <div class="panel-label">Stadio 2 · dHash 64-bit</div>
-                <div id="dedup-s2-val" class="dedup-stage-val">—</div>
-                <div id="dedup-s2-meta" class="small-tag mono">≤3 visivi · 4..8 ambigui</div>
-              </div>
-              <div class="dedup-stage-card is-s3">
-                <div class="panel-label">Stadio 3 · Arbitro AI</div>
-                <div id="dedup-s3-val" class="dedup-stage-val">—</div>
-                <div id="dedup-s3-meta" class="small-tag mono">Solo coppie ambigue</div>
-              </div>
-            </div>
-
-            <div style="margin-top: 12px;">
-              <div class="progress-meta">
-                <span id="dedup-stage-text">Pronto per l'analisi duplicati</span>
-                <span id="dedup-stage-pct">0%</span>
-              </div>
-              <div class="progress-track">
-                <div id="dedup-progress-fill" class="progress-fill" style="width: 0%"></div>
+              <div class="dedup-stage-stack">
+                <div class="dedup-stage-card is-s1">
+                  <div class="dedup-stage-row">
+                    <span class="panel-label">Stadio 1 · BLAKE3</span>
+                    <span id="dedup-s1-val" class="dedup-stage-val">—</span>
+                  </div>
+                  <div id="dedup-s1-meta" class="small-tag mono">Dimensione + byte</div>
+                </div>
+                <div class="dedup-stage-card is-s2">
+                  <div class="dedup-stage-row">
+                    <span class="panel-label">Stadio 2 · Hash/Crop</span>
+                    <span id="dedup-s2-val" class="dedup-stage-val">—</span>
+                  </div>
+                  <div id="dedup-s2-meta" class="small-tag mono">Vicine ≤22 · Lontane ≤12</div>
+                </div>
+                <div class="dedup-stage-card is-s3">
+                  <div class="dedup-stage-row">
+                    <span class="panel-label">Stadio 3 · AI Cluster</span>
+                    <span id="dedup-s3-val" class="dedup-stage-val">—</span>
+                  </div>
+                  <div id="dedup-s3-meta" class="small-tag mono">Cluster + migliore</div>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      <div class="rail-panel" style="margin-top: 16px;">
+      <div class="rail-panel dedup-results-panel">
         <div class="panel-rail"><span class="rail-label">RESULTS</span></div>
         <div class="panel-shell">
           <div class="panel-body">
-            <div class="row-between">
-              <div class="subtabs" role="tablist" aria-label="Filtro duplicati">
-                <button class="subtab" data-dedup-filter="all" aria-selected="true" type="button">Tutti</button>
-                <button class="subtab" data-dedup-filter="exact" aria-selected="false" type="button">Esatti (BLAKE3)</button>
-                <button class="subtab" data-dedup-filter="visual" aria-selected="false" type="button">Visivi (≤3)</button>
-                <button class="subtab" data-dedup-filter="ai" aria-selected="false" type="button">Arbitro AI</button>
-                <button class="subtab" data-dedup-filter="different" aria-selected="false" type="button">Diversi / Sicuri</button>
+            <div class="row-between dedup-results-head">
+              <div class="row-wrap">
+                <h2 style="font-size: 18px;">Risultati Duplicati</h2>
+                <span id="dedup-results-meta" class="small-tag mono"></span>
               </div>
               <div class="row-wrap">
                 <span id="dedup-selected-summary" class="small-tag mono">0 selezionati per _duplicates\</span>
@@ -618,7 +685,7 @@
               </div>
             </div>
 
-            <div id="dedup-results-list" class="review-list cp-scroll">
+            <div id="dedup-results-list" class="dedup-results-list">
               <div class="empty-state">
                 <svg class="i" style="width: 28px; height: 28px; color: var(--turquoise);"><use href="#layers"></use></svg>
                 <div class="hint" style="margin: 0;">Avvia l'analisi per individuare foto identiche o visivamente simili.</div>

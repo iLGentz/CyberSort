@@ -24,13 +24,20 @@
   let reviewGen = 0;
   let dedupRunning = false;
   let dedupReport = null;
-  let dedupFilter = 'all';
+  const DEDUP_THUMB_SIZE = 420;
+  const dedupThumbKey = (p) => `dedup420::${p}`;
   let dedupIncludeSubfolders = true;
   let dedupUseAi = true;
   let dedupExactChecks = new Set();
+  let dedupClusterKeepers = new Map();
+  let dedupClusterMoves = new Set();
+  let dedupExcludedClusters = new Set();
+  let dedupExcludedExactGroups = new Set();
   let dedupPairChoices = new Map();
   let dedupObserver = null;
   let dedupGen = 0;
+  let dedupRunStartMs = null;
+  let dedupElapsedTimer = null;
   let sessionCounts = {};
   let photoEaseTimer = null;
   let currentPhotoPct = 0;
@@ -1781,13 +1788,26 @@
       readFormIntoConfig();
       dedupReport = null;
       dedupExactChecks.clear();
+      dedupClusterKeepers.clear();
+      dedupClusterMoves.clear();
+      dedupExcludedClusters.clear();
+      dedupExcludedExactGroups.clear();
       dedupPairChoices.clear();
+      if ($('dedup-kpi-scanned')) $('dedup-kpi-scanned').textContent = '…';
+      if ($('dedup-kpi-scanned-foot')) $('dedup-kpi-scanned-foot').textContent = 'Scansione in corso...';
+      if ($('dedup-kpi-exact')) $('dedup-kpi-exact').textContent = '0';
+      if ($('dedup-kpi-clusters')) $('dedup-kpi-clusters').textContent = '0';
+      if ($('dedup-kpi-selected')) $('dedup-kpi-selected').textContent = '0';
+      if ($('dedup-kpi-selected-foot')) $('dedup-kpi-selected-foot').textContent = 'Analisi in corso...';
+      if ($('dedup-results-meta')) $('dedup-results-meta').textContent = '';
+      if ($('dedup-stage-badge')) $('dedup-stage-badge').textContent = 'IN CORSO';
       $('dedup-s1-val').textContent = '…';
       $('dedup-s2-val').textContent = '…';
       $('dedup-s3-val').textContent = dedupUseAi ? '…' : 'OFF';
       $('dedup-stage-text').textContent = 'Avvio pipeline 3 stadi...';
       $('dedup-stage-pct').textContent = '0%';
       $('dedup-progress-fill').style.width = '0%';
+      startDedupElapsedTimer();
       setDedupRunningUI(true);
       try {
         await invoke('start_dedup', {
@@ -1799,6 +1819,8 @@
           },
         });
       } catch (err) {
+        stopDedupElapsedTimer('Avvio fallito');
+        if ($('dedup-stage-badge')) $('dedup-stage-badge').textContent = 'ERRORE';
         setDedupRunningUI(false);
         toast(`Impossibile avviare analisi duplicati: ${err}`, 'crit');
       }
@@ -1817,15 +1839,7 @@
         toast(`Errore reset cache: ${err}`, 'crit');
       }
     });
-    document.querySelectorAll('.subtab[data-dedup-filter]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        dedupFilter = btn.dataset.dedupFilter;
-        document.querySelectorAll('.subtab[data-dedup-filter]').forEach((b) => {
-          b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
-        });
-        renderDedupResults();
-      });
-    });
+    setupDedupSmoothWheel();
     $('btn-dedup-move-selected').addEventListener('click', moveSelectedDuplicates);
 
     $('lightbox-close').addEventListener('click', closeLightbox);
@@ -1837,6 +1851,28 @@
         closeLightbox();
       }
     });
+  }
+
+  function setupDedupSmoothWheel() {
+    const dedupScreen = document.querySelector('section.screen[data-screen="dedup"]');
+    if (!dedupScreen) return;
+    dedupScreen.addEventListener(
+      'wheel',
+      (e) => {
+        if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+        if (e.target && e.target.closest('select, textarea, input, .modal')) return;
+        if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+        const rawPx = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 120 : e.deltaY;
+        if (rawPx === 0) return;
+        const absRaw = Math.abs(rawPx);
+        const step = absRaw >= 40
+          ? Math.sign(rawPx) * Math.min(Math.max(absRaw * 0.42, 42), 72)
+          : rawPx * 0.65;
+        e.preventDefault();
+        window.scrollBy({ top: step, left: 0, behavior: 'auto' });
+      },
+      { passive: false }
+    );
   }
 
   function renderDedupToggles() {
@@ -1863,11 +1899,45 @@
     $('btn-pick-dedup').disabled = running;
   }
 
+  function startDedupElapsedTimer() {
+    if (dedupElapsedTimer) {
+      clearInterval(dedupElapsedTimer);
+      dedupElapsedTimer = null;
+    }
+    dedupRunStartMs = performance.now();
+    const box = $('dedup-elapsed-time')?.parentElement;
+    if (box) box.classList.add('is-running');
+    if ($('dedup-elapsed-time')) $('dedup-elapsed-time').textContent = '00:00.0';
+    if ($('dedup-elapsed-meta')) $('dedup-elapsed-meta').textContent = 'Analisi in corso...';
+    dedupElapsedTimer = setInterval(() => {
+      if (dedupRunStartMs != null && $('dedup-elapsed-time')) {
+        $('dedup-elapsed-time').textContent = formatElapsed(performance.now() - dedupRunStartMs);
+      }
+    }, 100);
+  }
+
+  function stopDedupElapsedTimer(metaText) {
+    if (dedupElapsedTimer) {
+      clearInterval(dedupElapsedTimer);
+      dedupElapsedTimer = null;
+    }
+    const box = $('dedup-elapsed-time')?.parentElement;
+    if (box) box.classList.remove('is-running');
+    if (dedupRunStartMs != null && $('dedup-elapsed-time')) {
+      $('dedup-elapsed-time').textContent = formatElapsed(performance.now() - dedupRunStartMs);
+    }
+    dedupRunStartMs = null;
+    if ($('dedup-elapsed-meta')) {
+      $('dedup-elapsed-meta').textContent = metaText || 'Completato';
+    }
+  }
+
   function handleDedupEvent(ev) {
     if (!ev) return;
     switch (ev.kind) {
       case 'stage': {
         const pct = ev.total > 0 ? Math.min(100, Math.round((ev.current / ev.total) * 100)) : ev.stage === 1 ? 15 : 50;
+        if ($('dedup-stage-badge')) $('dedup-stage-badge').textContent = `STADIO ${ev.stage} / 3`;
         $('dedup-stage-text').textContent = `[Stadio ${ev.stage}] ${ev.title} — ${ev.detail}`;
         $('dedup-stage-pct').textContent = `${pct}%`;
         $('dedup-progress-fill').style.width = `${pct}%`;
@@ -1882,15 +1952,23 @@
         $('dedup-stage-pct').textContent = '100%';
         $('dedup-progress-fill').style.width = '100%';
         const s = dedupReport.stats;
+        const clusterCount = (dedupReport.clusters || []).length;
+        const clusterDupCount = (dedupReport.clusters || []).reduce((acc, cl) => acc + (cl.duplicates || []).length, 0);
         const msg = dedupReport.cancelled
           ? 'Analisi duplicati interrotta (risultati parziali).'
-          : `Completato in ${(s.total_ms / 1000).toFixed(2)}s: ${s.stage1_exact_duplicates} esatti, ${s.stage2_visual_pairs} visivi, ${s.stage3_ai_evaluated + s.stage3_cache_hits} AI.`;
+          : `Completato in ${(s.total_ms / 1000).toFixed(2)}s: ${s.stage1_exact_duplicates} esatti, ${clusterCount} cluster (${clusterDupCount} duplicati).`;
+        if ($('dedup-stage-badge')) {
+          $('dedup-stage-badge').textContent = dedupReport.cancelled ? 'INTERROTTO' : 'COMPLETATO';
+        }
+        stopDedupElapsedTimer(`${dedupReport.total_scanned || 0} file elaborati`);
         $('dedup-stage-text').textContent = msg;
         toast(msg, dedupReport.cancelled || s.stage3_errors > 0 ? 'warn' : 'ok');
         break;
       }
       case 'error': {
         setDedupRunningUI(false);
+        stopDedupElapsedTimer(`Errore: ${ev.message}`);
+        if ($('dedup-stage-badge')) $('dedup-stage-badge').textContent = 'ERRORE';
         $('dedup-stage-text').textContent = `Errore: ${ev.message}`;
         toast(`Errore analisi duplicati: ${ev.message}`, 'crit');
         break;
@@ -1909,10 +1987,20 @@
 
   function initDedupDefaultsFromReport(report) {
     dedupExactChecks.clear();
+    dedupClusterKeepers.clear();
+    dedupClusterMoves.clear();
+    dedupExcludedClusters.clear();
+    dedupExcludedExactGroups.clear();
     dedupPairChoices.clear();
     if (!report) return;
     (report.exact_groups || []).forEach((grp) => {
       (grp.duplicates || []).forEach((d) => dedupExactChecks.add(d.path));
+    });
+    (report.clusters || []).forEach((cl) => {
+      if (cl.best && cl.best.path) {
+        dedupClusterKeepers.set(cl.id, cl.best.path);
+      }
+      (cl.duplicates || []).forEach((d) => dedupClusterMoves.add(d.path));
     });
     (report.similar_pairs || []).forEach((pair) => {
       dedupPairChoices.set(pair.id, defaultChoiceForPair(pair));
@@ -1923,6 +2011,7 @@
     if (!dedupReport) return [];
     const out = new Set();
     dedupExactChecks.forEach((p) => out.add(p));
+    dedupClusterMoves.forEach((p) => out.add(p));
     (dedupReport.similar_pairs || []).forEach((pair) => {
       const choice = dedupPairChoices.get(pair.id) || 'keep_both';
       if (choice === 'keep_a') {
@@ -1938,28 +2027,69 @@
     const selected = collectSelectedDuplicatePaths();
     $('dedup-selected-summary').textContent = `${selected.length} file selezionati per _duplicates\\`;
     $('btn-dedup-move-selected').disabled = dedupRunning || selected.length === 0;
+    if ($('dedup-kpi-selected')) {
+      $('dedup-kpi-selected').textContent = String(selected.length);
+    }
+    if ($('dedup-kpi-selected-foot')) {
+      const exclCount = dedupExcludedClusters.size + dedupExcludedExactGroups.size;
+      if (exclCount > 0) {
+        $('dedup-kpi-selected-foot').textContent = `${exclCount} gruppi/cluster esclusi`;
+      } else if (selected.length > 0) {
+        $('dedup-kpi-selected-foot').textContent = 'Pronti per spostamento';
+      } else {
+        $('dedup-kpi-selected-foot').textContent = 'Nessun file selezionato';
+      }
+    }
   }
 
   function renderDedupStats(report) {
     if (!report) return;
     const s = report.stats || {};
+    const clusterCount = (report.clusters || []).length;
+    const clusterDups = (report.clusters || []).reduce((acc, cl) => acc + (cl.duplicates || []).length, 0);
+
+    if ($('dedup-kpi-scanned')) {
+      $('dedup-kpi-scanned').textContent = String(report.total_scanned || 0);
+    }
+    if ($('dedup-kpi-scanned-foot')) {
+      const errCnt = (report.errors || []).length;
+      $('dedup-kpi-scanned-foot').textContent = errCnt > 0
+        ? `${errCnt} avvisi / errori decodifica`
+        : 'Analisi completata';
+    }
+    if ($('dedup-kpi-exact')) {
+      $('dedup-kpi-exact').textContent = String(s.stage1_exact_duplicates || 0);
+    }
+    if ($('dedup-kpi-exact-foot')) {
+      $('dedup-kpi-exact-foot').textContent = `${s.stage1_exact_groups || 0} gruppi · Stadio 1 BLAKE3`;
+    }
+    if ($('dedup-kpi-clusters')) {
+      $('dedup-kpi-clusters').textContent = String(clusterCount);
+    }
+    if ($('dedup-kpi-clusters-foot')) {
+      $('dedup-kpi-clusters-foot').textContent = `${clusterDups} copie · 1 migliore per cluster`;
+    }
+
     $('dedup-s1-val').textContent = `${s.stage1_exact_duplicates || 0} dup (${s.stage1_exact_groups || 0} grp)`;
     $('dedup-s1-meta').textContent = `${s.stage1_ms || 0}ms · hash ${s.stage1_hashed_files || 0} (cache ${s.stage1_cache_hits || 0})`;
 
     $('dedup-s2-val').textContent = `${s.stage2_visual_pairs || 0} visivi · ${s.stage2_ambiguous_pairs || 0} amb.`;
-    $('dedup-s2-meta').textContent = `${s.stage2_ms || 0}ms · dHash ${s.stage2_dhash_computed || 0} (cache ${s.stage2_cache_hits || 0})`;
+    const colRej = s.stage2_color_rejected ? ` · colore scart. ${s.stage2_color_rejected}` : '';
+    $('dedup-s2-meta').textContent = `${s.stage2_ms || 0}ms · calc ${s.stage2_dhash_computed || 0} (cache ${s.stage2_cache_hits || 0})${colRej}`;
 
-    $('dedup-s3-val').textContent = `${s.stage3_duplicates || 0} dup · ${s.stage3_bursts || 0} burst`;
-    $('dedup-s3-meta').textContent = `${s.stage3_ms || 0}ms · AI ${s.stage3_ai_evaluated || 0} (cache ${s.stage3_cache_hits || 0}, err ${s.stage3_errors || 0})`;
+    $('dedup-s3-val').textContent = `${clusterCount} cluster (${clusterDups} copie)`;
+    $('dedup-s3-meta').textContent = `${s.stage3_ms || 0}ms · AI ${s.stage3_ai_evaluated || 0} (cache ${s.stage3_cache_hits || 0}, skip ${s.stage3_transitive_skipped || 0}, err ${s.stage3_errors || 0})`;
 
-    const totalHits = (s.stage1_exact_duplicates || 0) + (report.similar_pairs || []).filter((p) => p.kind !== 'ai_different').length;
+    const totalHits = (s.stage1_exact_duplicates || 0) + clusterDups + (report.similar_pairs || []).filter((p) => p.kind !== 'ai_different').length;
     $('tab-dedup-count').textContent = String(totalHits);
+    updateDedupSelectionSummary();
   }
 
   function attachDedupThumb(btn, filePath, filename, observer) {
     btn.title = `Clicca per ingrandire (${filePath})`;
-    if (thumbCache.has(filePath)) {
-      renderThumbImage(btn, thumbCache.get(filePath), filename);
+    const cacheKey = dedupThumbKey(filePath);
+    if (thumbCache.has(cacheKey)) {
+      renderThumbImage(btn, thumbCache.get(cacheKey), filename);
     } else {
       btn.innerHTML = `<div class="fb-thumb-placeholder"><svg class="i"><use href="#image"></use></svg><span class="fb-thumb-status">CARICO...</span></div>`;
       btn.dataset.dedupPath = filePath;
@@ -1992,6 +2122,26 @@
           duplicates: (g.duplicates || []).filter((d) => !movedSet.has(d.path.toLowerCase())),
         }))
         .filter((g) => g.duplicates.length > 0);
+      dedupReport.clusters = (dedupReport.clusters || [])
+        .map((cl) => {
+          const remMembers = (cl.members || []).filter((m) => !movedSet.has(m.file.path.toLowerCase()));
+          if (remMembers.length < 2) return null;
+          let keeper = dedupClusterKeepers.get(cl.id) || cl.best.path;
+          if (!remMembers.some((m) => m.file.path.toLowerCase() === keeper.toLowerCase())) {
+            keeper = remMembers[0].file.path;
+            dedupClusterKeepers.set(cl.id, keeper);
+            dedupClusterMoves.delete(keeper);
+          }
+          const keeperObj = remMembers.find((m) => m.file.path.toLowerCase() === keeper.toLowerCase()) || remMembers[0];
+          const remainingDups = remMembers.filter((m) => m.file.path !== keeperObj.file.path).map((m) => m.file);
+          return {
+            ...cl,
+            best: keeperObj.file,
+            duplicates: remainingDups,
+            members: remMembers,
+          };
+        })
+        .filter(Boolean);
       dedupReport.similar_pairs = (dedupReport.similar_pairs || []).filter(
         (pair) => !movedSet.has(pair.file_a.path.toLowerCase()) && !movedSet.has(pair.file_b.path.toLowerCase())
       );
@@ -1999,7 +2149,19 @@
         for (const p of Array.from(dedupExactChecks)) {
           if (p.toLowerCase() === lp) dedupExactChecks.delete(p);
         }
+        for (const p of Array.from(dedupClusterMoves)) {
+          if (p.toLowerCase() === lp) dedupClusterMoves.delete(p);
+        }
       });
+      const activeGroupKeys = new Set((dedupReport.exact_groups || []).map((g) => g.blake3));
+      for (const k of Array.from(dedupExcludedExactGroups)) {
+        if (!activeGroupKeys.has(k)) dedupExcludedExactGroups.delete(k);
+      }
+      const activeClusterIds = new Set((dedupReport.clusters || []).map((c) => c.id));
+      for (const cid of Array.from(dedupExcludedClusters)) {
+        if (!activeClusterIds.has(cid)) dedupExcludedClusters.delete(cid);
+      }
+      renderDedupStats(dedupReport);
       renderDedupResults();
       refreshReview();
       refreshScan();
@@ -2020,28 +2182,32 @@
     dedupGen += 1;
     const gen = dedupGen;
     const host = $('dedup-results-list');
+    const hadResults = host.querySelector('.dedup-group-card, .dedup-pair-card') !== null;
+    const prevScrollY = window.scrollY;
 
     if (!dedupReport) {
+      if ($('dedup-results-meta')) $('dedup-results-meta').textContent = '';
       updateDedupSelectionSummary();
       return;
     }
 
-    const showExact = dedupFilter === 'all' || dedupFilter === 'exact';
-    const exactGroups = showExact ? dedupReport.exact_groups || [] : [];
-    const pairs = (dedupReport.similar_pairs || []).filter((pair) => {
-      if (dedupFilter === 'all') return true;
-      if (dedupFilter === 'exact') return false;
-      if (dedupFilter === 'visual') return pair.kind === 'visual_duplicate';
-      if (dedupFilter === 'ai') return pair.kind === 'ai_duplicate' || pair.kind === 'ai_burst_keep_best' || pair.kind === 'ambiguous_pending';
-      if (dedupFilter === 'different') return pair.kind === 'ai_different' || pair.kind === 'ai_error_fallback';
-      return true;
-    });
+    const exactGroups = dedupReport.exact_groups || [];
+    const clusters = dedupReport.clusters || [];
+    const pairs = (dedupReport.similar_pairs || []).filter((pair) => pair.kind !== 'ai_different');
 
-    if (exactGroups.length === 0 && pairs.length === 0) {
+    if ($('dedup-results-meta')) {
+      const parts = [];
+      if (exactGroups.length > 0) parts.push(`${exactGroups.length} gruppi esatti`);
+      if (clusters.length > 0) parts.push(`${clusters.length} cluster`);
+      if (pairs.length > 0) parts.push(`${pairs.length} coppie`);
+      $('dedup-results-meta').textContent = parts.length > 0 ? parts.join(' · ') : 'Nessun duplicato trovato';
+    }
+
+    if (exactGroups.length === 0 && clusters.length === 0 && pairs.length === 0) {
       host.innerHTML = `
         <div class="empty-state">
           <svg class="i" style="width: 28px; height: 28px; color: var(--turquoise);"><use href="#circle-check"></use></svg>
-          <div class="hint" style="margin: 0;">Nessun risultato in questa vista (${dedupReport.total_scanned} file scansionati).</div>
+          <div class="hint" style="margin: 0;">Nessun duplicato trovato (${dedupReport.total_scanned} file scansionati).</div>
         </div>
       `;
       updateDedupSelectionSummary();
@@ -2057,17 +2223,18 @@
           const filePath = entry.target.dataset.dedupPath;
           const fileName = entry.target.dataset.dedupName;
           if (!filePath || gen !== dedupGen) return;
-          if (thumbCache.has(filePath)) {
-            renderThumbImage(entry.target, thumbCache.get(filePath), fileName);
+          const cacheKey = dedupThumbKey(filePath);
+          if (thumbCache.has(cacheKey)) {
+            renderThumbImage(entry.target, thumbCache.get(cacheKey), fileName);
             return;
           }
-          invoke('get_image_thumbnail', { path: filePath, maxSize: 180 })
+          invoke('get_image_thumbnail', { path: filePath, maxSize: DEDUP_THUMB_SIZE })
             .then((dataUrl) => {
               if (thumbCache.size >= 200) {
                 const oldestKey = thumbCache.keys().next().value;
                 if (oldestKey !== undefined) thumbCache.delete(oldestKey);
               }
-              thumbCache.set(filePath, dataUrl);
+              thumbCache.set(cacheKey, dataUrl);
               if (gen === dedupGen) renderThumbImage(entry.target, dataUrl, fileName);
             })
             .catch(() => {
@@ -2078,62 +2245,100 @@
             });
         });
       },
-      { root: host, rootMargin: '200px' }
+      { root: null, rootMargin: '300px' }
     );
     dedupObserver = observer;
 
     exactGroups.forEach((grp) => {
+      const isExcluded = dedupExcludedExactGroups.has(grp.blake3);
       const card = document.createElement('div');
-      card.className = 'dedup-group-card';
+      card.className = 'dedup-group-card' + (isExcluded ? ' is-excluded' : '');
 
       const head = document.createElement('div');
       head.className = 'dedup-group-head';
       head.innerHTML = `
         <div class="row-wrap">
-          <span class="badge badge--ok">DUPLICATI ESATTI (BLAKE3)</span>
+          <span class="badge ${isExcluded ? 'badge--muted' : 'badge--ok'}">${isExcluded ? 'ESCLUSO · MANTIENI TUTTE' : 'DUPLICATI ESATTI (BLAKE3)'}</span>
           <span class="small-tag mono">${formatBytes(grp.size_bytes)} · ${grp.duplicates.length} copie</span>
         </div>
-        <span class="small-tag mono">${grp.blake3.slice(0, 16)}…</span>
+        <div class="row-wrap">
+          <span class="small-tag mono">${grp.blake3.slice(0, 16)}…</span>
+          <button type="button" class="btn btn--sm ${isExcluded ? 'btn--active' : 'btn--muted'}">${isExcluded ? 'Ripristina gruppo' : 'Escludi gruppo'}</button>
+        </div>
       `;
+      head.querySelector('button').addEventListener('click', () => {
+        if (dedupExcludedExactGroups.has(grp.blake3)) {
+          dedupExcludedExactGroups.delete(grp.blake3);
+          (grp.duplicates || []).forEach((d) => dedupExactChecks.add(d.path));
+        } else {
+          dedupExcludedExactGroups.add(grp.blake3);
+          (grp.duplicates || []).forEach((d) => dedupExactChecks.delete(d.path));
+        }
+        renderDedupResults();
+      });
       card.appendChild(head);
 
-      const renderFileRow = (meta, isCanonical) => {
-        const row = document.createElement('div');
-        row.className = 'dedup-dup-row' + (isCanonical ? ' is-canonical' : '');
+      const grid = document.createElement('div');
+      grid.className = 'dedup-members-grid';
 
+      const renderFileTile = (meta, isCanonical) => {
+        const isChecked = !isCanonical && !isExcluded && dedupExactChecks.has(meta.path);
+        const tile = document.createElement('div');
+        tile.className = 'dedup-member-tile'
+          + (isCanonical ? ' is-canonical' : '')
+          + (isChecked ? ' is-marked-move' : '')
+          + (isExcluded ? ' is-disabled' : '');
+
+        const top = document.createElement('div');
+        top.className = 'dedup-tile-top';
         if (isCanonical) {
           const keepBadge = document.createElement('span');
           keepBadge.className = 'badge badge--ok';
-          keepBadge.textContent = 'CANONICO';
-          row.appendChild(keepBadge);
+          keepBadge.textContent = isExcluded ? 'MANTENUTA' : 'CANONICO ★';
+          top.appendChild(keepBadge);
         } else {
+          const lbl = document.createElement('label');
+          lbl.className = 'dedup-tile-check-label';
           const chk = document.createElement('input');
           chk.type = 'checkbox';
           chk.className = 'dedup-check';
-          chk.checked = dedupExactChecks.has(meta.path);
+          chk.disabled = isExcluded;
+          chk.checked = isChecked;
           chk.addEventListener('change', (e) => {
-            if (e.target.checked) dedupExactChecks.add(meta.path);
-            else dedupExactChecks.delete(meta.path);
+            if (e.target.checked) {
+              dedupExactChecks.add(meta.path);
+              tile.classList.add('is-marked-move');
+            } else {
+              dedupExactChecks.delete(meta.path);
+              tile.classList.remove('is-marked-move');
+            }
             updateDedupSelectionSummary();
           });
-          row.appendChild(chk);
+          lbl.appendChild(chk);
+          lbl.appendChild(document.createTextNode('Sposta'));
+          top.appendChild(lbl);
         }
+        tile.appendChild(top);
 
         const tBtn = document.createElement('button');
         tBtn.type = 'button';
-        tBtn.className = 'dedup-thumb-btn dedup-thumb-btn--sm';
+        tBtn.className = 'dedup-tile-thumb';
         attachDedupThumb(tBtn, meta.path, meta.filename, observer);
-        row.appendChild(tBtn);
+        tile.appendChild(tBtn);
 
         const info = document.createElement('div');
-        info.className = 'dedup-side-meta';
+        info.className = 'dedup-tile-meta';
         info.innerHTML = `<div class="review-filename"></div><div class="small-tag mono"></div>`;
-        info.querySelector('.review-filename').textContent = meta.filename;
-        info.querySelector('.small-tag').textContent = meta.path;
-        row.appendChild(info);
+        const nameEl = info.querySelector('.review-filename');
+        nameEl.textContent = meta.filename;
+        nameEl.title = meta.filename;
+        const pathEl = info.querySelector('.small-tag');
+        pathEl.textContent = meta.path;
+        pathEl.title = meta.path;
+        tile.appendChild(info);
 
         const actions = document.createElement('div');
-        actions.className = 'row-wrap';
+        actions.className = 'dedup-tile-actions';
         const copyBtn = document.createElement('button');
         copyBtn.type = 'button';
         copyBtn.className = 'btn btn--sm btn--muted btn-copy-inline';
@@ -2154,16 +2359,173 @@
           moveOneBtn.type = 'button';
           moveOneBtn.className = 'btn btn--sm btn--active';
           moveOneBtn.textContent = 'Sposta';
+          moveOneBtn.disabled = isExcluded;
           moveOneBtn.addEventListener('click', () => moveDuplicatePaths([meta.path]));
           actions.appendChild(moveOneBtn);
         }
 
-        row.appendChild(actions);
-        return row;
+        tile.appendChild(actions);
+        return tile;
       };
 
-      card.appendChild(renderFileRow(grp.canonical, true));
-      grp.duplicates.forEach((d) => card.appendChild(renderFileRow(d, false)));
+      grid.appendChild(renderFileTile(grp.canonical, true));
+      grp.duplicates.forEach((d) => grid.appendChild(renderFileTile(d, false)));
+      card.appendChild(grid);
+      host.appendChild(card);
+    });
+
+    clusters.forEach((cl) => {
+      const isExcluded = dedupExcludedClusters.has(cl.id);
+      const card = document.createElement('div');
+      card.className = 'dedup-group-card is-cluster' + (isExcluded ? ' is-excluded' : '');
+      const activeKeeper = dedupClusterKeepers.get(cl.id) || cl.best.path;
+
+      const head = document.createElement('div');
+      head.className = 'dedup-group-head';
+      head.innerHTML = `
+        <div class="row-wrap">
+          <span class="badge ${isExcluded ? 'badge--muted' : 'badge--warn'}">${isExcluded ? `ESCLUSO · MANTIENI TUTTE (${(cl.members || []).length} FOTO)` : `CLUSTER VISIVO / RAFFICA · ${(cl.members || []).length} FOTO`}</span>
+          <span class="small-tag mono">${isExcluded ? 'Nessun file verrà spostato' : `1 migliore mantenuta · ${Math.max(0, (cl.members || []).length - 1)} copie`}</span>
+        </div>
+        <div class="row-wrap">
+          <span class="small-tag"></span>
+          <button type="button" class="btn btn--sm ${isExcluded ? 'btn--active' : 'btn--muted'}">${isExcluded ? 'Ripristina cluster' : 'Escludi cluster'}</button>
+        </div>
+      `;
+      head.querySelectorAll('.small-tag')[1].textContent = cl.reason;
+      head.querySelector('button').addEventListener('click', () => {
+        if (dedupExcludedClusters.has(cl.id)) {
+          dedupExcludedClusters.delete(cl.id);
+          const keeperLower = (dedupClusterKeepers.get(cl.id) || cl.best.path).toLowerCase();
+          (cl.members || []).forEach((m) => {
+            if (m.file.path.toLowerCase() === keeperLower) dedupClusterMoves.delete(m.file.path);
+            else dedupClusterMoves.add(m.file.path);
+          });
+        } else {
+          dedupExcludedClusters.add(cl.id);
+          (cl.members || []).forEach((m) => dedupClusterMoves.delete(m.file.path));
+        }
+        renderDedupResults();
+      });
+      card.appendChild(head);
+
+      const grid = document.createElement('div');
+      grid.className = 'dedup-members-grid';
+
+      (cl.members || []).forEach((member) => {
+        const meta = member.file;
+        const isKeeper = meta.path.toLowerCase() === activeKeeper.toLowerCase();
+        const isChecked = !isKeeper && !isExcluded && dedupClusterMoves.has(meta.path);
+        const tile = document.createElement('div');
+        tile.className = 'dedup-member-tile'
+          + (isKeeper ? ' is-canonical' : '')
+          + (isChecked ? ' is-marked-move' : '')
+          + (isExcluded ? ' is-disabled' : '');
+
+        const top = document.createElement('div');
+        top.className = 'dedup-tile-top';
+        if (isKeeper) {
+          const keepBadge = document.createElement('span');
+          keepBadge.className = 'badge badge--ok';
+          keepBadge.textContent = isExcluded ? 'MANTENUTA' : 'MANTENUTA ★';
+          top.appendChild(keepBadge);
+        } else {
+          const lbl = document.createElement('label');
+          lbl.className = 'dedup-tile-check-label';
+          const chk = document.createElement('input');
+          chk.type = 'checkbox';
+          chk.className = 'dedup-check';
+          chk.disabled = isExcluded;
+          chk.checked = isChecked;
+          chk.addEventListener('change', (e) => {
+            if (e.target.checked) {
+              dedupClusterMoves.add(meta.path);
+              tile.classList.add('is-marked-move');
+            } else {
+              dedupClusterMoves.delete(meta.path);
+              tile.classList.remove('is-marked-move');
+            }
+            updateDedupSelectionSummary();
+          });
+          lbl.appendChild(chk);
+          lbl.appendChild(document.createTextNode('Sposta'));
+          top.appendChild(lbl);
+        }
+        const scoreStr = `${Math.round((member.total_score || 0) * 100)}%`;
+        const aiStr = member.ai_score != null ? ` · AI ${Math.round(member.ai_score * 100)}%` : '';
+        const scoreBadge = document.createElement('span');
+        scoreBadge.className = 'dedup-score-badge';
+        scoreBadge.textContent = `${scoreStr}${aiStr}`;
+        top.appendChild(scoreBadge);
+        tile.appendChild(top);
+
+        const tBtn = document.createElement('button');
+        tBtn.type = 'button';
+        tBtn.className = 'dedup-tile-thumb';
+        attachDedupThumb(tBtn, meta.path, meta.filename, observer);
+        tile.appendChild(tBtn);
+
+        const info = document.createElement('div');
+        info.className = 'dedup-tile-meta';
+        const resStr = meta.width && meta.height ? `${meta.width}×${meta.height}` : 'res. n/d';
+        const catStr = meta.category ? ` · ${meta.category}` : '';
+        info.innerHTML = `
+          <div class="review-filename"></div>
+          <div class="small-tag mono">${resStr} · ${formatBytes(meta.size_bytes)}${catStr}</div>
+        `;
+        const nameEl = info.querySelector('.review-filename');
+        nameEl.textContent = meta.filename;
+        nameEl.title = meta.filename;
+        tile.appendChild(info);
+
+        const actions = document.createElement('div');
+        actions.className = 'dedup-tile-actions';
+        if (!isKeeper) {
+          const keepBtn = document.createElement('button');
+          keepBtn.type = 'button';
+          keepBtn.className = 'btn btn--sm';
+          keepBtn.textContent = 'Tieni questa';
+          keepBtn.disabled = isExcluded;
+          keepBtn.addEventListener('click', () => {
+            dedupClusterKeepers.set(cl.id, meta.path);
+            (cl.members || []).forEach((m) => {
+              if (m.file.path === meta.path) dedupClusterMoves.delete(m.file.path);
+              else if (!dedupExcludedClusters.has(cl.id)) dedupClusterMoves.add(m.file.path);
+            });
+            renderDedupResults();
+          });
+          actions.appendChild(keepBtn);
+        }
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'btn btn--sm btn--muted btn-copy-inline';
+        copyBtn.title = `Copia nome (${meta.filename})`;
+        copyBtn.innerHTML = '<svg class="i"><use href="#copy"></use></svg>';
+        copyBtn.addEventListener('click', () => copyTextToClipboard(meta.filename));
+        const revBtn = document.createElement('button');
+        revBtn.type = 'button';
+        revBtn.className = 'btn btn--sm btn--muted btn-copy-inline';
+        revBtn.title = 'Mostra in Esplora File';
+        revBtn.innerHTML = '<svg class="i"><use href="#folder"></use></svg>';
+        revBtn.addEventListener('click', () => invoke('reveal_in_explorer', { path: meta.path }));
+        actions.appendChild(copyBtn);
+        actions.appendChild(revBtn);
+
+        if (!isKeeper) {
+          const moveOneBtn = document.createElement('button');
+          moveOneBtn.type = 'button';
+          moveOneBtn.className = 'btn btn--sm btn--active';
+          moveOneBtn.textContent = 'Sposta';
+          moveOneBtn.disabled = isExcluded;
+          moveOneBtn.addEventListener('click', () => moveDuplicatePaths([meta.path]));
+          actions.appendChild(moveOneBtn);
+        }
+
+        tile.appendChild(actions);
+        grid.appendChild(tile);
+      });
+
+      card.appendChild(grid);
       host.appendChild(card);
     });
 
@@ -2222,7 +2584,7 @@
       center.className = 'dedup-center-meta';
 
       const kindLabelMap = {
-        visual_duplicate: ['VISIVO ≤3 BIT', 'badge--ok'],
+        visual_duplicate: ['VISIVO ≤4 BIT', 'badge--ok'],
         ai_duplicate: ['AI: DUPLICATO', 'badge--ok'],
         ai_burst_keep_best: ['AI: RAFFICA', 'badge--warn'],
         ai_different: ['AI: DIVERSE', 'badge--muted'],
@@ -2280,6 +2642,9 @@
     });
 
     updateDedupSelectionSummary();
+    if (hadResults) {
+      requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
+    }
   }
 
   async function openLightbox(filePath, title) {
