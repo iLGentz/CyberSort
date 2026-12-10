@@ -1,0 +1,21 @@
+{
+  "bundle": {
+    "targets": [
+      "deb"
+    ],
+    "icon": [
+      "icons/icon.png"
+    ],
+    "linux": {
+      "deb": {
+        "depends": [
+          "heif-gdk-pixbuf",
+          "libheif-plugin-libde265 | libheif1 (<< 1.16)",
+          "libheif-plugin-aomdec | libheif-plugin-dav1d | libheif1 (<< 1.16)",
+          "libraw-bin",
+          "ffmpeg"
+        ]
+      }
+    }
+  }
+}

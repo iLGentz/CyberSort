@@ -1,3 +1,7 @@
 src-tauri/target/
 .release_version
 CyberSort-Push.bat
+
+Linux/dist/
+Linux/src-tauri/target/
+Linux/linux-conf/

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=MinervaAIA
+Comment=Sort photos and find duplicates
+Comment[it]=Smista le foto e trova i duplicati
+Exec=minervaaia
+Icon=com.riccardo.smistafoto
+Terminal=false
+Categories=Graphics;Photography;

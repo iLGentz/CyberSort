@@ -1,0 +1,112 @@
+{
+  "id": "com.riccardo.smistafoto",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "51",
+  "sdk": "org.gnome.Sdk",
+  "sdk-extensions": [
+    "org.freedesktop.Sdk.Extension.rust-stable"
+  ],
+  "command": "minervaaia",
+  "appstream-compose": false,
+  "finish-args": [
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--share=ipc",
+    "--device=dri",
+    "--share=network",
+    "--filesystem=home",
+    "--filesystem=/media",
+    "--filesystem=/run/media",
+    "--filesystem=/mnt",
+    "--filesystem=xdg-run/gvfs",
+    "--talk-name=org.freedesktop.FileManager1"
+  ],
+  "cleanup": [
+    "/include",
+    "/lib/pkgconfig",
+    "/share/man",
+    "/share/doc",
+    "*.la",
+    "*.a"
+  ],
+  "modules": [
+    {
+      "name": "ffmpeg",
+      "buildsystem": "simple",
+      "build-commands": [
+        "./configure --prefix=/app --disable-shared --enable-static --disable-autodetect --disable-network --disable-doc --disable-debug --disable-ffplay --disable-ffprobe --disable-x86asm --disable-stripping",
+        "make -j\"$FLATPAK_BUILDER_N_JOBS\" ffmpeg",
+        "install -Dm755 ffmpeg /app/bin/ffmpeg",
+        "install -Dm644 COPYING.LGPLv2.1 /app/share/licenses/ffmpeg/COPYING.LGPLv2.1"
+      ],
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+          "sha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
+        }
+      ]
+    },
+    {
+      "name": "libraw",
+      "buildsystem": "autotools",
+      "no-autogen": true,
+      "config-opts": [
+        "--disable-static",
+        "--disable-openmp"
+      ],
+      "post-install": [
+        "install -Dm644 LICENSE.LGPL /app/share/licenses/libraw/LICENSE.LGPL"
+      ],
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://www.libraw.org/data/LibRaw-0.22.3.tar.gz",
+          "sha256": "789f3c33466210a1a0907f747a97c715d21bbf4af712f257fcbbd90111b227e4"
+        }
+      ]
+    },
+    {
+      "name": "minervaaia",
+      "buildsystem": "simple",
+      "build-options": {
+        "append-path": "/usr/lib/sdk/rust-stable/bin",
+        "build-args": [
+          "--share=network"
+        ],
+        "env": {
+          "CARGO_HOME": "/run/build/minervaaia/.cargo-home",
+          "CARGO_TARGET_DIR": "/run/build/minervaaia/src-tauri/target"
+        }
+      },
+      "build-commands": [
+        "pkg-config --print-errors --exists gtk+-3.0 webkit2gtk-4.1 gdk-pixbuf-2.0 libheif",
+        "test -x /app/bin/dcraw_emu",
+        "/app/bin/ffmpeg -hide_banner -decoders | grep -Eq '^[[:space:]]+V[^[:space:]]*[[:space:]]+hevc[[:space:]]'",
+        "cargo build --manifest-path src-tauri/Cargo.toml --release --locked --features custom-protocol",
+        "install -Dm755 \"$CARGO_TARGET_DIR/release/minervaaia\" /app/bin/minervaaia",
+        "install -Dm644 com.riccardo.smistafoto.desktop /app/share/applications/com.riccardo.smistafoto.desktop",
+        "install -Dm644 src-tauri/icons/icon.png /app/share/icons/hicolor/64x64/apps/com.riccardo.smistafoto.png"
+      ],
+      "sources": [
+        {
+          "type": "dir",
+          "path": "src-tauri",
+          "dest": "src-tauri",
+          "skip": [
+            "target"
+          ]
+        },
+        {
+          "type": "dir",
+          "path": "ui",
+          "dest": "ui"
+        },
+        {
+          "type": "file",
+          "path": "packaging/com.riccardo.smistafoto.desktop"
+        }
+      ]
+    }
+  ]
+}
